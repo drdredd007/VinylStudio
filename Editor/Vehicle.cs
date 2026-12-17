@@ -14,9 +14,9 @@ public sealed class Vehicle
     {
         using var s=new MemoryStream(data,false);
         using var b=new BinaryReader(s);
-        if(b.ReadInt32()!=0x33484556)throw new InvalidDataException("Не удалось прочитать модель.");
+        if(b.ReadInt32()!=0x33484556)throw new InvalidDataException(T("Не удалось прочитать модель.","Could not read the vehicle model."));
         Vector3 V()=>new(b.ReadSingle(),b.ReadSingle(),b.ReadSingle());
-        int Count(int max){int n=b.ReadInt32();if(n<0||n>max)throw new InvalidDataException("Геометрия повреждена.");return n;}
+        int Count(int max){int n=b.ReadInt32();if(n<0||n>max)throw new InvalidDataException(T("Геометрия повреждена.","Damaged geometry."));return n;}
         Wheels=new Vector3[Count(32)];
         for(int i=0;i<Wheels.Length;i++)Wheels[i]=V();
         int nv=Count(1200000),nt=Count(1800000);
@@ -25,7 +25,7 @@ public sealed class Vehicle
         var min=new Vector3(10000);var max=-min;
         while(verts.Count<nv){
            int first=verts.Count,m=Count(nv-first),f=Count(nt-faces.Count);
-           if(m==0)throw new InvalidDataException("Нет вершин.");
+           if(m==0)throw new InvalidDataException(T("Нет вершин.","No vertices."));
            for(int i=0;i<m;i++){
               var p=V();var n=V();var uv=new Vector2(b.ReadSingle(),b.ReadSingle());
               b.ReadByte();
@@ -41,7 +41,7 @@ public sealed class Vehicle
               }
            }
         }
-        if(faces.Count!=nt||s.Position!=s.Length||min.X>=max.X||min.Y>=max.Y||min.Z>=max.Z)throw new InvalidDataException("Нет окрашиваемых деталей.");
+        if(faces.Count!=nt||s.Position!=s.Length||min.X>=max.X||min.Y>=max.Y||min.Z>=max.Z)throw new InvalidDataException(T("Нет окрашиваемых деталей.","No paintable parts."));
         Min=min;Size=Vector3.Max(max-min,new(.02f));
         float r=Math.Clamp(Size.X*.18f,.255f,.485f);
         if(Wheels.Length==2)r=.312f;
@@ -172,7 +172,7 @@ public static class Atlas
    }
    public static byte[] Png(Vehicle car,Artwork art,bool template=false){
        var px=Bake(car,art,Dimension,template);
-       if(!px.Any(x=>x>>24>8))throw new InvalidOperationException("На кузове нет видимого рисунка. Проверь сторону и положение слоёв.");
+       if(!px.Any(x=>x>>24>8))throw new InvalidOperationException(T("На кузове нет видимого рисунка. Проверь сторону и положение слоёв.","No visible artwork on the body. Check layer position and projection."));
        return Encode(Dimension,Dimension,px);
    }
 }

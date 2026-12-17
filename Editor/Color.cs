@@ -21,7 +21,7 @@ public sealed partial class Dialogs
     }
     public static string? PickColor(Window owner,string label,string original)
     {
-        var dialog=new Dialogs(owner,label,"Потяни маркер на палитре. Ползунок меняет оттенок.",428);
+        var dialog=new Dialogs(owner,label,T("Потяни маркер на палитре. Ползунок меняет оттенок.","Drag the marker to choose a colour. The slider changes the hue."),428);
         var (h,s,v)=ToHsv(Design.Parse(original));
         var pad=new Grid{Height=216,ClipToBounds=true,Cursor=Cursors.Cross};
         pad.Children.Add(new Border{Background=new LinearGradientBrush(Colors.White,Color.FromArgb(0,255,255,255),0)});
@@ -37,8 +37,8 @@ public sealed partial class Dialogs
         line.Children.Add(new Border{CornerRadius=new CornerRadius(5),Background=strip,Margin=new Thickness(3,1,3,1)});
         line.Children.Add(hue);dialog.body.Children.Add(line);
         var preview=new DockPanel();
-        var before=new Border{Width=46,Background=ColorOf(original),CornerRadius=new CornerRadius(5,0,0,5),ToolTip="Было"};
-        var after=new Border{Width=46,CornerRadius=new CornerRadius(0,5,5,0),ToolTip="Новый цвет"};
+        var before=new Border{Width=46,Background=ColorOf(original),CornerRadius=new CornerRadius(5,0,0,5),ToolTip=T("Было","Original")};
+        var after=new Border{Width=46,CornerRadius=new CornerRadius(0,5,5,0),ToolTip=T("Новый цвет","New colour")};
         var rgb=new TextBlock{FontFamily=new FontFamily("Consolas"),Margin=new Thickness(16,0,0,0)};
         var hex=new TextBox{Width=98,MaxLength=7,TextAlignment=TextAlignment.Center,FontFamily=new FontFamily("Consolas")};
         DockPanel.SetDock(hex,Dock.Right);
@@ -74,7 +74,7 @@ public sealed partial class Dialogs
         hue.ValueChanged+=(_,_)=>{if(!changing){h=hue.Value;Sync();}};
         hex.PreviewKeyDown+=(_,e)=>{if(e.Key==Key.Enter){CommitHex();e.Handled=true;}};
         dialog.Loaded+=(_,_)=>Sync();
-        dialog.Add("Отмена");dialog.Add("Применить",()=>{if(CommitHex())dialog.DialogResult=true;},true);
+        dialog.Add(T("Отмена","Cancel"));dialog.Add(T("Применить","Apply"),()=>{if(CommitHex())dialog.DialogResult=true;},true);
         return dialog.ShowDialog()==true?current:null;
     }
 }
@@ -84,7 +84,7 @@ public partial class MainWindow
     {
        bool car=sender==BaseChip;
        if(!car&&Current==null)return;
-       var color=Dialogs.PickColor(this,car?"Цвет кузова в редакторе":"Цвет слоя",car?doc.Base:Current!.Color);
+       var color=Dialogs.PickColor(this,car?T("Цвет кузова в редакторе","Preview body paint"):T("Цвет слоя","Layer colour"),car?doc.Base:Current!.Color);
        if(color!=null)ApplyColor(car?BaseColor:LayerColor,color,car);
     }
 }

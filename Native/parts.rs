@@ -83,7 +83,11 @@ pub(super) fn cached_stream(content: &[u8], framed: bool) -> Option<Vec<u8>> {
                     *slot = segment(source, root);
                     let n = total.fetch_add(1, Ordering::Relaxed) + 1;
                     if n % 8 == 0 || n == count {
-                        println!("Подготовка каталога • {n} / {count}")
+                        if std::env::var("VINYL_LANGUAGE").as_deref() == Ok("ru") {
+                            println!("Подготовка каталога • {n} / {count}")
+                        } else {
+                            println!("Preparing catalogue • {n} / {count}")
+                        }
                     }
                 }
             });

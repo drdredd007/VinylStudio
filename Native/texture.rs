@@ -215,15 +215,19 @@ fn encode(dir: &Path, pack: &mut TexturePack, works: &[Work]) -> Result<Vec<NewI
     if pack.entries[IDS[0]].key != 0x1c6a37eb32dec9e9
         || pack.entries[IDS[1]].key != 0x9f940b3bdbd45d07
     {
-        return Err("Другая версия комплекта текстур".into());
+        return Err(crate::tr("Другая версия комплекта текстур", "Unsupported texture pack version").into());
     }
     let levels = IDS.map(|i| pack.texture(i).unwrap().levels as usize);
     let mut assets = vec![];
     for (n, item) in works.iter().enumerate() {
-        println!("Текстуры • {} из {}", n + 1, works.len());
+        if crate::russian() {
+            println!("Текстуры • {} из {}", n + 1, works.len());
+        } else {
+            println!("Textures • {} of {}", n + 1, works.len());
+        }
         let image = load_png(dir.join("images").join(format!("{}.png", item.id)))?;
         if (image.width, image.height) != (2048, 2048) || image.data.len() != 2048 * 2048 * 4 {
-            return Err("Ожидается атлас RGBA 2048 × 2048".into());
+            return Err(crate::tr("Ожидается атлас RGBA 2048 × 2048", "Expected a 2048 × 2048 RGBA atlas").into());
         }
         let px: Vec<Pixel> = image
             .data
@@ -231,14 +235,14 @@ fn encode(dir: &Path, pack: &mut TexturePack, works: &[Work]) -> Result<Vec<NewI
             .map(|p| p.try_into().unwrap())
             .collect();
         if !px.iter().any(|c| c[3] > 8) {
-            return Err("Рисунок не попал на кузов".into());
+            return Err(crate::tr("Рисунок не попал на кузов", "Artwork missed the body").into());
         }
         let chain = mips(px, 2048, *levels.iter().max().unwrap());
         for (j, id) in IDS.into_iter().enumerate() {
             pack.replace_levels(id, &chain[j][..levels[j]])?;
             let parts = pack
                 .comet_rows(id)
-                .ok_or("Нет данных кодирования")?
+                .ok_or(crate::tr("Нет данных кодирования", "Missing encoding data"))?
                 .iter()
                 .map(|b| b.to_vec())
                 .collect();
@@ -262,7 +266,7 @@ fn shift_table(
         return Ok(head);
     }
     if shift > 1024 {
-        return Err("Слишком много новых текстур".into());
+        return Err(crate::tr("Слишком много новых текстур", "Too many new textures").into());
     }
     // Free the exact aligned space needed for new row descriptors. Only the first
     // three streams can move. Compare every decompressed byte before accepting.
@@ -305,7 +309,7 @@ fn shift_table(
             let mut verify = vec![];
             flate2::read::ZlibDecoder::new(&compact[..]).read_to_end(&mut verify)?;
             if decoded != verify || compact.len().next_multiple_of(256) != len - size {
-                return Err("Невозможно безопасно расширить каталог".into());
+                return Err(crate::tr("Невозможно безопасно расширить каталог", "Cannot safely expand the texture index").into());
             }
             pad = (len - size - compact.len()) as u16;
             compact.resize(len - size, 0);
@@ -316,7 +320,7 @@ fn shift_table(
         dst.extend_from_slice(&original);
     }
     if dst.len() != pack.rows[4].offset as usize {
-        return Err("Ошибка смещения каталога".into());
+        return Err(crate::tr("Ошибка смещения каталога", "Invalid index offset").into());
     }
     Ok(dst)
 }
@@ -333,7 +337,7 @@ fn append(
     let mut payload = vec![];
     if let Some(layer) = comet {
         if layer.len() <= base || layer.len() - base > 32 << 20 {
-            return Err("Неизвестный формат CometSamurai".into());
+            return Err(crate::tr("Неизвестный формат CometSamurai", "Unknown CometSamurai format").into());
         }
         payload.resize((layer.len() - base) as usize, 0);
         layer.apply(0, &mut head);
@@ -344,11 +348,11 @@ fn append(
     if n != pack.entries.len() + if comet.is_some() { 2 } else { 0 }
         || i + 1 != pack.rows.len() + if comet.is_some() { 8 } else { 0 }
     {
-        return Err("Каталог текстур изменился".into());
+        return Err(crate::tr("Каталог текстур изменился", "Texture index changed").into());
     }
     let mut va = (u64at(&head, 16 + 8 * i) >> 30 & 0x3fffff) * 4096;
     if (u64at(&head, 16 + 8 * i) & 0x03ffffff) * 256 != base + payload.len() as u64 {
-        return Err("Размер исходного пакета изменился".into());
+        return Err(crate::tr("Размер исходного пакета изменился", "Original pack size changed").into());
     }
     let k = images.len();
     let rows = i + 1 + images.iter().map(|a| a.parts.len()).sum::<usize>();
@@ -358,7 +362,7 @@ fn append(
     let keytab = entries + 16 * n;
     let opaque = keytab + 8 * n;
     if end + 32 * k > head.len() || head[end..].iter().any(|v| *v != 0) {
-        return Err("Каталог текстур заполнен".into());
+        return Err(crate::tr("Каталог текстур заполнен", "Texture index is full").into());
     }
     let orig = head.clone();
     head[opaque + 24 * k..opaque + 24 * k + 8 * n].copy_from_slice(&orig[opaque..opaque + 8 * n]);
@@ -371,12 +375,12 @@ fn append(
     let mut last_pad = 0;
     for (j, a) in images.iter().enumerate() {
         if a.key <= prev {
-            return Err("Конфликт имён текстур".into());
+            return Err(crate::tr("Конфликт имён текстур", "Texture name collision").into());
         }
         prev = a.key;
         let mut e = orig[entries + a.id * 16..entries + a.id * 16 + 16].to_vec();
         if va / 4096 >= 0x200000 {
-            return Err("Слишком большой пакет".into());
+            return Err(crate::tr("Слишком большой пакет", "Pack too large").into());
         }
         let flags = u32at(&e, 8) & !0x1fffff;
         put(&mut e, 8, flags | ((va / 4096) as u32));
@@ -384,9 +388,9 @@ fn append(
         head[p..p + 16].copy_from_slice(&e);
         let p = opaque + 16 * k + shift + j * 8;
         head[p..p + 8].copy_from_slice(&a.key.to_le_bytes());
-        let span = pack.rows_of(a.id).ok_or("Нет исходного формата")?;
+        let span = pack.rows_of(a.id).ok_or(crate::tr("Нет исходного формата", "Original format missing"))?;
         if span.len() != a.parts.len() {
-            return Err("Неполная цепочка текстур".into());
+            return Err(crate::tr("Неполная цепочка текстур", "Incomplete texture chain").into());
         }
         for (src, body) in span.zip(&a.parts) {
             let pos = base + payload.len() as u64;
@@ -403,7 +407,7 @@ fn append(
     put(&mut head, 8, va as u32);
     head[12] = (va >> 32) as u8;
     if i + 1 != rows {
-        return Err("Ошибка конца каталога".into());
+        return Err(crate::tr("Ошибка конца каталога", "Invalid index end").into());
     }
     Ok((head, payload))
 }
@@ -419,18 +423,18 @@ pub fn publish(game: &Path, out: &Path, works: &[Work], comet: Option<&Path>) ->
     let layer = vf::build(out, game, 2, vec![(0, head), (original, appendix)])?;
     layer.apply(0, &mut check);
     if blake3::hash(&check) != expected.0 {
-        return Err("Ошибка записи каталога".into());
+        return Err(crate::tr("Ошибка записи каталога", "Could not write index").into());
     }
     let n = u32at(&check, 4) as usize;
     let dir = (16 + 8 * n).next_multiple_of(256);
     let count = u32at(&check, dir + 8) as usize;
     let keys = dir + 16 + 16 * count;
     if count != pack.entries.len() + images.len() + if sam.is_some() { 2 } else { 0 } {
-        return Err("Потеряны записи".into());
+        return Err(crate::tr("Потеряны записи", "Missing records").into());
     }
     for (j, stock) in pack.entries.iter().enumerate() {
         if stock.key != u64at(&check, keys + 8 * j) {
-            return Err("Изменена базовая текстура".into());
+            return Err(crate::tr("Изменена базовая текстура", "Base texture changed").into());
         }
     }
     let offset = |i: usize| (u64at(&check, 16 + 8 * i) & 0x03ffffff) << 8;
@@ -438,24 +442,24 @@ pub fn publish(game: &Path, out: &Path, works: &[Work], comet: Option<&Path>) ->
         || offset(n - 1) != layer.len()
         || (1..n).any(|j| offset(j) <= offset(j - 1))
     {
-        return Err("Повреждён индекс текстур".into());
+        return Err(crate::tr("Повреждён индекс текстур", "Damaged texture index").into());
     }
     let mut payload = vec![0; (layer.len() - original) as usize];
     layer.apply(original, &mut payload);
     if blake3::hash(&payload) != expected.1 {
-        return Err("Текстуры не прошли проверку".into());
+        return Err(crate::tr("Текстуры не прошли проверку", "Texture verification failed").into());
     }
     let mut row_idx = n - 1 - images.iter().map(|a| a.parts.len()).sum::<usize>();
     for (j, a) in images.iter().enumerate() {
         if u64at(&check, keys + 8 * (count - images.len() + j)) != a.key {
-            return Err("Неверный ключ".into());
+            return Err(crate::tr("Неверный ключ", "Invalid texture key").into());
         }
         for encoded in &a.parts {
             let pad = u32at(&check, 20 + row_idx * 8) >> 20;
             let start = (offset(row_idx) - original) as usize;
             let end = (offset(row_idx + 1) - original - pad as u64) as usize;
             if payload.get(start..end) != Some(&encoded[..]) {
-                return Err("Не совпадают данные текстуры".into());
+                return Err(crate::tr("Не совпадают данные текстуры", "Texture data mismatch").into());
             }
             row_idx += 1;
         }

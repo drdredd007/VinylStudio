@@ -130,15 +130,15 @@ public partial class MainWindow
              } catch(Exception e){error=e.ToString();dlg.Close();}
            },DispatcherPriority.ApplicationIdle);
        }
-       InvokeClose("colors","Применить");
-       var col=Dialogs.PickColor(this,"Цвет слоя","#3191AC");
+       InvokeClose("colors",T("Применить","Apply"));
+       var col=Dialogs.PickColor(this,T("Цвет слоя","Layer colour"),"#3191AC");
        Expect(error==""&&col=="#3191AC","Colour "+error);
-       InvokeClose("chooser","Выбрать",2);var chosen=Dialogs.ChooseModel(this,store.Cars,doc.Code);
+       InvokeClose("chooser",T("Выбрать","Select"),2);var chosen=Dialogs.ChooseModel(this,store.Cars,doc.Code);
        Expect(error==""&&chosen?.Code==store.Cars[2].Code,"Picker "+error);
-       InvokeClose("confirm","Отмена");bool ok=Dialogs.Confirm(this,store,doc,(Slot)Card.SelectedItem);
+       InvokeClose("confirm",T("Отмена","Cancel"));bool ok=Dialogs.Confirm(this,store,doc,(Slot)Card.SelectedItem);
        Expect(error==""&&!ok,"Confirm "+error);
-       InvokeClose("help","Понятно");Dialogs.Help(this);Expect(error=="","Help "+error);
-       InvokeClose("library","Закрыть");Dialogs.Library(this,store);Expect(error=="","Library "+error);
+       InvokeClose("help",T("Понятно","Got it"));Dialogs.Help(this);Expect(error=="","Help "+error);
+       InvokeClose("library",T("Закрыть","Close"));Dialogs.Library(this,store);Expect(error=="","Library "+error);
        await Settle();
        var sample=doc.Copy();double before=Current!.Width;
        SetParam(2,31.5);Expect(Math.Abs(Current!.Width-31.5)<.01,"Size change");UndoClick(this,new RoutedEventArgs());Expect(Current!.Width==before,"Undo size");
@@ -184,8 +184,8 @@ public partial class MainWindow
        Expect(fresh.SequenceEqual(png),"Base colour leaked into texture!");
        doc=old;Refresh();
        Log("base RGB independence passed");
-       SetView("Право");await Shot(root,"side",1220,740);
-       SetView("Верх");await Shot(root,"top",1280,760);
+       SetView("Right");await Shot(root,"side",1220,740);
+       SetView("Top");await Shot(root,"top",1280,760);
        SetView("UV");await Shot(root,"uv",1300,800);
        SetView("3D");
        var path=Path.Combine(root,"Apex 73.vinyl");

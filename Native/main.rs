@@ -11,6 +11,13 @@ use std::{
     path::Path,
 };
 type Res<T> = Result<T, Box<dyn std::error::Error>>;
+fn russian() -> bool {
+    static RU: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
+    *RU.get_or_init(|| std::env::var("VINYL_LANGUAGE").as_deref() == Ok("ru"))
+}
+fn tr(ru: &'static str, en: &'static str) -> &'static str {
+    if russian() { ru } else { en }
+}
 fn hex(x: &Value) -> Res<u64> {
     Ok(u64::from_str_radix(x.as_str().ok_or("hex")?, 16)?)
 }
@@ -36,45 +43,45 @@ fn publish(game: &Path, dir: &Path, sam: &Path, cars: &[Value]) -> Res<()> {
     let gid = dir
         .file_name()
         .and_then(|s| s.to_str())
-        .ok_or("Нет имени экспорта")?;
+        .ok_or(crate::tr("Нет имени экспорта", "Missing export name"))?;
     if !guid(gid)
         || dir.canonicalize()?.starts_with(game.canonicalize()?)
         || ["ready", "shop.smr", "paint.smr", "comet"]
             .iter()
             .any(|k| dir.join(k).exists())
     {
-        return Err("Нужна новая папка для экспорта вне игры".into());
+        return Err(crate::tr("Нужна новая папка для экспорта вне игры", "Choose a new export folder outside the game").into());
     }
     let list: Value = serde_json::from_slice(&fs::read(dir.join("manifest.json"))?)?;
-    let entries = list["works"].as_array().ok_or("Формат библиотеки")?;
+    let entries = list["works"].as_array().ok_or(crate::tr("Формат библиотеки", "Invalid library format"))?;
     if !(1..=16).contains(&entries.len()) {
-        return Err("Допускается от 1 до 16 работ за один раз".into());
+        return Err(crate::tr("Допускается от 1 до 16 работ за один раз", "Select 1 to 16 designs per export").into());
     }
     let mut distinct = HashSet::new();
     let mut ids = HashSet::new();
     let mut work = vec![];
     for item in entries {
-        let id = item["id"].as_str().ok_or("Проект без идентификатора")?;
+        let id = item["id"].as_str().ok_or(crate::tr("Проект без идентификатора", "Missing project ID"))?;
         if !guid(id) || !ids.insert(id) {
-            return Err("Один и тот же проект указан дважды".into());
+            return Err(crate::tr("Один и тот же проект указан дважды", "Duplicate project").into());
         }
         let car = cars
             .iter()
             .find(|c| c["code"] == item["code"])
-            .ok_or("Нет модели")?;
+            .ok_or(crate::tr("Нет модели", "Unknown model"))?;
         let slot = car["slots"]
             .as_array()
             .unwrap()
             .iter()
             .find(|s| s["mid"] == item["mid"])
-            .ok_or("Недоступная карточка")?;
+            .ok_or(crate::tr("Недоступная карточка", "Unavailable card"))?;
         let primary = item["primary"].as_bool().unwrap_or(false);
         if !distinct.insert((hex(&car["body"])?, hex(&slot["style"])?)) {
-            return Err("Эта окраска уже занята".into());
+            return Err(crate::tr("Эта окраска уже занята", "This livery is already in use").into());
         }
         let image = fs::read(dir.join("images").join(format!("{id}.png")))?;
         if image.len() < 32 || image.len() > 24 << 20 || image[16..24] != [0, 0, 8, 0, 0, 0, 8, 0] {
-            return Err("Неверное разрешение текстуры".into());
+            return Err(crate::tr("Неверное разрешение текстуры", "Invalid texture resolution").into());
         }
         let mut hasher = blake3::Hasher::new();
         hasher.update(id.as_bytes());
@@ -111,7 +118,11 @@ fn publish(game: &Path, dir: &Path, sam: &Path, cars: &[Value]) -> Res<()> {
         receipt.extend(vec!["-".to_string(); 4]);
     }
     fs::write(dir.join("ready"), receipt.join("\n"))?;
-    println!("Проверено • {} проектов", work.len());
+    if crate::russian() {
+        println!("Проверено • {} проектов", work.len());
+    } else {
+        println!("Verified • {} projects", work.len());
+    }
     Ok(())
 }
 fn run() -> Res<()> {
@@ -123,7 +134,7 @@ fn run() -> Res<()> {
         return Ok(());
     }
     let mut cars: Vec<Value> = serde_json::from_slice(json)?;
-    let game = Path::new(args.get(1).ok_or("Укажите папку Game")?);
+    let game = Path::new(args.get(1).ok_or(crate::tr("Укажите папку Game", "Specify a Game folder"))?);
     match cmd {
         "list" if args.len() == 3 => {
             labels::resolve(game, args[2].to_str().unwrap_or(""), &mut cars)?;
@@ -134,7 +145,7 @@ fn run() -> Res<()> {
             let c = cars
                 .iter()
                 .find(|c| c["code"] == code)
-                .ok_or("Неизвестный автомобиль")?;
+                .ok_or(crate::tr("Неизвестный автомобиль", "Unknown vehicle"))?;
             let mut stream = BufWriter::new(io::stdout().lock());
             model::Cars::open(game)?.model(c, false, &mut stream)?;
             stream.flush()?;

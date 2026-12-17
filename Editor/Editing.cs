@@ -21,7 +21,7 @@ public partial class MainWindow
        d.Plane=(Plane)SurfacePicker.SelectedIndex;
        d.Height=Math.Clamp(d.Height*vehicle.Aspect(d.Plane)/vehicle.Aspect(prior),.1,500);
        RefreshLayers();RefreshProperties();RequestDraw();
-       if(d.Plane==Plane.Atlas)Tell("UV-развёртка • Для точной подгонки исходного PNG нажми «Растянуть на весь атлас».");
+       if(d.Plane==Plane.Atlas)Tell(T("UV-развёртка • Для точной подгонки исходного PNG нажми «Растянуть на весь атлас».","UV atlas • Choose “Fit to UV atlas” to align your original PNG."));
     }
     void ChangeText(object sender,TextChangedEventArgs e)
     {
@@ -61,7 +61,7 @@ public partial class MainWindow
        if(syncing||(!car&&Current==null))return;
        s="#"+s.Trim().TrimStart('#').ToUpperInvariant();
        var previous=car?doc.Base:Current!.Color;
-       try{Design.Parse(s);}catch{field.Text=previous;Tell("Укажи шесть шестнадцатеричных цифр, например #ED5935.",true);return;}
+       try{Design.Parse(s);}catch{field.Text=previous;Tell(T("Укажи шесть шестнадцатеричных цифр, например #ED5935.","Enter six hexadecimal digits, e.g. #ED5935."),true);return;}
        field.Text=s;SetChip(car?BaseChip:LayerChip,s);if(s==previous)return;
        Remember();if(car)doc.Base=s;else{Current!.Color=s;RefreshLayers();}RequestDraw();
     }
@@ -87,23 +87,23 @@ public partial class MainWindow
     void DuplicateClick(object? sender,RoutedEventArgs e)
     {
        if(Current==null)return;
-       if(doc.Layers.Count>=Design.Limit){Tell("Максимум 80 слоёв.",true);return;}
+       if(doc.Layers.Count>=Design.Limit){Tell(T("Максимум 80 слоёв.","Up to 80 layers allowed."),true);return;}
        Remember();var d=Current.Copy();d.X=Math.Min(300,d.X+2);d.Y=Math.Min(300,d.Y+2);
        doc.Layers.Insert(++selected,d);RefreshLayers();RefreshProperties();RequestDraw();
     }
     void AddLayer(Shape kind,string? filename=null)
     {
        if(vehicle==null||busy)return;
-       if(doc.Layers.Count>=Design.Limit){Tell("Максимум 80 слоёв.",true);return;}
+       if(doc.Layers.Count>=Design.Limit){Tell(T("Максимум 80 слоёв.","Up to 80 layers allowed."),true);return;}
        try{
-          Plane side=orientation switch{"Верх"=>Plane.Top,"Перед"=>Plane.Hood,"Зад"=>Plane.Tail,"UV"=>Plane.Atlas,_=>Plane.Sides};
+          Plane side=orientation switch{"Top"=>Plane.Top,"Front"=>Plane.Hood,"Rear"=>Plane.Tail,"UV"=>Plane.Atlas,_=>Plane.Sides};
           var d=new Decal{Shape=kind,Plane=side,Y=side==Plane.Sides?64:50,Color="#FF5929"};
           byte[]? asset=null;
           double aspect=1;
           if(kind==Shape.Text){d.Text="RACING";d.Color="#FFFFFF";aspect=4;d.Width=24;}
           if(kind==Shape.Image){
              if(filename==null){
-                var open=new OpenFileDialog{Title="Добавить рисунок",Filter="Изображения|*.png;*.jpg;*.jpeg"};
+                var open=new OpenFileDialog{Title=T("Добавить рисунок","Add image"),Filter=T("Изображения|*.png;*.jpg;*.jpeg","Images|*.png;*.jpg;*.jpeg")};
                 if(open.ShowDialog(this)!=true)return;
                 filename=open.FileName;
              }
@@ -120,7 +120,7 @@ public partial class MainWindow
           }
           if(d.Plane==Plane.Atlas&&asset!=null){d.Width=d.Height=100;}
           if(asset!=null&&doc.Assets.Values.Sum(v=>(long)v.Length)+asset.Length>(48L<<20))
-              throw new InvalidOperationException("Суммарный размер изображений проекта ограничен 48 МБ.");
+              throw new InvalidOperationException(T("Суммарный размер изображений проекта ограничен 48 МБ.","Total image size is limited to 48 MB per project."));
           Remember();
           if(asset!=null)doc.Assets.Add(d.Asset,asset);
           selected=doc.Layers.Count;doc.Layers.Add(d);
@@ -147,12 +147,12 @@ public partial class MainWindow
     void SetView(string name)
     {
         orientation=name;atlasView=name=="UV";
-        HeadOverlay.Visibility=atlasView||name=="Верх"?Visibility.Collapsed:Visibility.Visible;
-        ZoomOverlay.Visibility=atlasView||name=="Верх"?Visibility.Collapsed:Visibility.Visible;
-        StageHints.Text=atlasView?"Развёртка  ·  2048 × 2048       Ctrl+E  ·  прозрачный PNG       F1  ·  шаблон":"ЛКМ  ·  слой       ПКМ  ·  вращение       Колесо  ·  масштаб       СКМ  ·  сдвиг";
+        HeadOverlay.Visibility=atlasView||name=="Top"?Visibility.Collapsed:Visibility.Visible;
+        ZoomOverlay.Visibility=atlasView||name=="Top"?Visibility.Collapsed:Visibility.Visible;
+        StageHints.Text=atlasView?T("Развёртка  ·  2048 × 2048       Ctrl+E  ·  прозрачный PNG       F1  ·  шаблон","UV atlas  ·  2048 × 2048       Ctrl+E  ·  transparent PNG       F1  ·  template"):T("ЛКМ  ·  слой       ПКМ  ·  вращение       Колесо  ·  масштаб       СКМ  ·  сдвиг","Left  ·  move layer       Right  ·  orbit       Wheel  ·  zoom       Middle  ·  pan");
         camera=name switch{
-           "Лево"=>new(180,0,1),"Право"=>new(0,0,1),"Верх"=>new(-90,90,1),
-           "Перед"=>new(90,0,1),"Зад"=>new(-90,0,1),_=>new(26,15,1)
+           "Left"=>new(180,0,1),"Right"=>new(0,0,1),"Top"=>new(-90,90,1),
+           "Front"=>new(90,0,1),"Rear"=>new(-90,0,1),_=>new(26,15,1)
         };
         HighlightView();RequestDraw();
     }
@@ -235,7 +235,7 @@ public partial class MainWindow
        }else if(drag==MouseButton.Middle){
           camera=camera with{PanX=camera.PanX+dx/(float)Stage.ActualWidth,PanY=camera.PanY+dy/(float)Stage.ActualHeight};
        }else if(Current is Decal d){
-          if(atlasView&&d.Plane!=Plane.Atlas){Tell("На развёртке можно двигать только слои UV.");return;}
+          if(atlasView&&d.Plane!=Plane.Atlas){Tell(T("На развёртке можно двигать только слои UV.","Only UV layers can be moved in the atlas view."));return;}
           if(!moved)Remember();moved=true;
           Vector2 delta;
           if(atlasView){

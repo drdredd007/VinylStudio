@@ -1,0 +1,61 @@
+using System.Windows.Markup;
+namespace VinylStudio;
+
+[MarkupExtensionReturnType(typeof(string))]
+public sealed class LocExtension(string key) : MarkupExtension
+{
+    public override object ProvideValue(IServiceProvider serviceProvider) => key switch
+    {
+        "NewProject" => T("Новый проект  ·  Ctrl+N","New project  ·  Ctrl+N"),
+        "OpenProject" => T("Открыть проект  ·  Ctrl+O","Open project  ·  Ctrl+O"),
+        "Settings" => T("Настройки · путь к игре и язык","Settings · game folder and language"),
+        "Title" => T("Название проекта","Project name"),
+        "Save" => T("Сохранить","Save"),
+        "Copy" => T("Копия","Save copy"),
+        "SaveAs" => T("Сохранить как отдельную работу  ·  Ctrl+Shift+S","Save as an independent project  ·  Ctrl+Shift+S"),
+        "Export" => T("Экспортировать прозрачный атлас  ·  Ctrl+E","Export a transparent atlas  ·  Ctrl+E"),
+        "Library" => T("Мои моды","My mods"),
+        "Publish" => T("Добавить в игру","Add to game"),
+        "Vehicle" => T("АВТОМОБИЛЬ","VEHICLE"),
+        "ChooseVehicle" => T("Выбрать автомобиль","Choose vehicle"),
+        "AddLayer" => T("ДОБАВИТЬ СЛОЙ","ADD LAYER"),
+        "Undo" => T("Отменить  ·  Ctrl+Z","Undo  ·  Ctrl+Z"),
+        "Redo" => T("Повторить  ·  Ctrl+Y","Redo  ·  Ctrl+Y"),
+        "Layers" => T("СЛОИ","LAYERS"),
+        "Visible" => T("Видимость слоя","Toggle layer visibility"),
+        "AddHint" => T("Добавь слой или перетащи\nизображение на кузов.","Add a layer or drop an image\nonto the car."),
+        "Up" => T("Выше","Move up"),
+        "Down" => T("Ниже","Move down"),
+        "Duplicate" => T("Дублировать  ·  Ctrl+D","Duplicate  ·  Ctrl+D"),
+        "Remove" => T("Удалить  ·  Del","Delete  ·  Del"),
+        "Help" => T("Справка  ·  F1","Help  ·  F1"),
+        "Fit" => T("Вписать модель  ·  F","Fit model  ·  F"),
+        "Navigation" => T("ЛКМ  ·  слой       ПКМ  ·  вращение       Колесо  ·  масштаб       СКМ  ·  сдвиг","Left  ·  move layer       Right  ·  orbit       Wheel  ·  zoom       Middle  ·  pan"),
+        "BodyPaint" => T("Цвет кузова","Body paint"),
+        "PreviewOnly" => T("Только для просмотра","Preview only"),
+        "PaintPicker" => T("Палитра кузова","Body paint picker"),
+        "PaintHex" => T("Свой цвет кузова • HEX","Custom body paint • HEX"),
+        "Properties" => T("СВОЙСТВА СЛОЯ","LAYER PROPERTIES"),
+        "SelectLayer" => T("Слева выбери слой или добавь новый.","Select a layer on the left or add a new one."),
+        "LayerName" => T("Название слоя","Layer name"),
+        "Projection" => T("Проекция","Projection"),
+        "Text" => T("Надпись","Text"),
+        "Italic" => T("Курсив","Italic"),
+        "Flip" => T("Отразить","Flip"),
+        "Readable" => T("Читать с двух сторон","Readable on both sides"),
+        "FitAtlas" => T("Растянуть на весь атлас","Fit to UV atlas"),
+        "Center" => T("В центр","Center"),
+        "Transform" => T("ПОЛОЖЕНИЕ И РАЗМЕР","POSITION AND SIZE"),
+        "LockRatio" => T("Сохранять пропорции","Lock aspect ratio"),
+        "LayerHex" => T("Цвет слоя • HEX","Layer colour • HEX"),
+        "LayerPicker" => T("Палитра слоя","Layer colour picker"),
+        "Colour" => T("ЦВЕТ СЛОЯ","LAYER COLOUR"),
+        "Workshop" => T("Вайс Винил","Vice Vinyl"),
+        "Card" => T("КАРТОЧКА В ИГРЕ","IN-GAME CARD"),
+        "CardTip" => T("Название штатной карточки в разделе «Изменяемые окраски»","Stock card name under Customizable Liveries"),
+        "Loading" => T("Чтение каталога…","Reading catalogue…"),
+        "Preparing" => T("Подготовка","Preparing"),
+        "LoadingBody" => T("Загрузка кузова","Loading body"),
+        _ => throw new ArgumentException("Missing translation for "+key)
+    };
+}

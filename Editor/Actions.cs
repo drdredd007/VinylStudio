@@ -32,7 +32,7 @@ public partial class MainWindow
    bool AskSave()
    {
        if(!dirty)return true;
-       var answer=MessageBox.Show(this,"Сохранить текущий проект перед продолжением?","Vinyl Studio",MessageBoxButton.YesNoCancel,MessageBoxImage.Question);
+       var answer=MessageBox.Show(this,T("Сохранить текущий проект перед продолжением?","Save the current project before continuing?"),"Vinyl Studio",MessageBoxButton.YesNoCancel,MessageBoxImage.Question);
        return answer==MessageBoxResult.No||answer==MessageBoxResult.Yes&&Save(false);
    }
    void WindowClosing(object? sender,System.ComponentModel.CancelEventArgs e)
@@ -56,7 +56,7 @@ public partial class MainWindow
    }
    async void OpenClick(object? sender,RoutedEventArgs e)
    {
-       var choose=new OpenFileDialog{Title="Открыть проект",InitialDirectory=store.Projects,Filter="Vinyl Studio|*.vinyl"};
+       var choose=new OpenFileDialog{Title=T("Открыть проект","Open project"),InitialDirectory=store.Projects,Filter="Vinyl Studio|*.vinyl"};
        if(choose.ShowDialog(this)==true)await Open(choose.FileName);
    }
    string FileTitle(string suffix="")
@@ -66,7 +66,7 @@ public partial class MainWindow
    }
    void OutputAllowed(string file)
    {
-      if(!store.CanSave(file))throw new IOException("Сохраняй работу в обычной папке вне Game и библиотеки установленных модов.");
+      if(!store.CanSave(file))throw new IOException(T("Сохраняй работу в обычной папке вне Game и библиотеки установленных модов.","Choose a regular folder outside the game and your installed mod library."));
    }
    bool Save(bool copy)
    {
@@ -75,19 +75,19 @@ public partial class MainWindow
           var next=doc.Copy();next.Validate();
           var filename=copy?null:path;
           if(filename==null){
-            var dialog=new SaveFileDialog{Title=copy?"Сохранить независимую копию":"Сохранить проект",Filter="Проект Vinyl Studio|*.vinyl",DefaultExt=".vinyl",
-                InitialDirectory=store.Projects,FileName=FileTitle(copy?" — копия":"")};
+            var dialog=new SaveFileDialog{Title=copy?T("Сохранить независимую копию","Save independent copy"):T("Сохранить проект","Save project"),Filter=T("Проект Vinyl Studio|*.vinyl","Vinyl Studio project|*.vinyl"),DefaultExt=".vinyl",
+                InitialDirectory=store.Projects,FileName=FileTitle(copy?T(" — копия"," — copy"):"")};
             if(dialog.ShowDialog(this)!=true)return false;filename=dialog.FileName;
           }
           OutputAllowed(filename);
           if(copy){
-              if(string.Equals(filename,path,StringComparison.OrdinalIgnoreCase))throw new InvalidOperationException("Для копии выбери другое имя файла.");
+              if(string.Equals(filename,path,StringComparison.OrdinalIgnoreCase))throw new InvalidOperationException(T("Для копии выбери другое имя файла.","Choose a different file name for the copy."));
               next.Id=Design.NewId();next.Mid="";store.Choose(next);
               var label=Path.GetFileNameWithoutExtension(filename);next.Name=label[..Math.Min(80,label.Length)];
           }
           next.Save(filename);path=filename;dirty=false;
           if(copy){doc=next;past.Clear();future.Clear();Refresh();}
-          SyncActions();Tell("Проект сохранён  ·  "+filename);return true;
+          SyncActions();Tell(T("Проект сохранён  ·  ","Project saved  ·  ")+filename);return true;
        }catch(Exception ex){Error(ex);return false;}
    }
    void SaveClick(object? sender,RoutedEventArgs e)=>Save(false);
@@ -97,13 +97,13 @@ public partial class MainWindow
    {
        if(vehicle==null||busy)return;
        try{
-          var dlg=new SaveFileDialog{Title=template?"Сохранить шаблон кузова":"Сохранить прозрачную развёртку",Filter="PNG|*.png",DefaultExt=".png",
+          var dlg=new SaveFileDialog{Title=template?T("Сохранить шаблон кузова","Save body template"):T("Сохранить прозрачную развёртку","Save transparent UV atlas"),Filter="PNG|*.png",DefaultExt=".png",
              InitialDirectory=store.Projects,FileName=template?doc.Code+"-UV":FileTitle()};
           if(dlg.ShowDialog(this)!=true)return;
-          OutputAllowed(dlg.FileName);SetBusy(true,"Подготовка PNG","Развёртка кузова  ·  2048 × 2048");
+          OutputAllowed(dlg.FileName);SetBusy(true,T("Подготовка PNG","Preparing PNG"),T("Развёртка кузова  ·  2048 × 2048","Body UV atlas  ·  2048 × 2048"));
           var ink=new Artwork(doc,vehicle,sprites);
           byte[] bytes=await Task.Run(()=>Atlas.Png(vehicle,ink,template));
-          Design.Atomic(dlg.FileName,s=>s.Write(bytes));Tell("PNG сохранён  ·  "+dlg.FileName);
+          Design.Atomic(dlg.FileName,s=>s.Write(bytes));Tell(T("PNG сохранён  ·  ","PNG saved  ·  ")+dlg.FileName);
        }catch(Exception ex){Error(ex);}finally{SetBusy(false);}
    }
    async void PublishClick(object? sender,RoutedEventArgs e)
@@ -112,12 +112,12 @@ public partial class MainWindow
        try{
           doc.Validate();
           if(!Dialogs.Confirm(this,store,doc,slot))return;
-          SetBusy(true,"Сборка мода","Переношу рисунок на кузов…");
+          SetBusy(true,T("Сборка мода","Building mod"),T("Переношу рисунок на кузов…","Applying artwork to the body…"));
           var art=new Artwork(doc,vehicle,sprites);
           byte[] png=await Task.Run(()=>Atlas.Png(vehicle,art));
           await store.Publish(doc,png,s=>BusyDetail.Text=s);
           RefreshCards();
-          Tell("Вайс Винил   /   Изменяемые окраски   /   "+slot.Name+"     ·     После следующего запуска Vodka");
+          Tell(T("Вайс Винил   /   Изменяемые окраски   /   ","Vice Vinyl   /   Customizable Liveries   /   ")+slot.Name+T("     ·     После следующего запуска Vodka","     ·     On next Vodka launch"));
           Dialogs.Result(this,store,doc,slot);
        }catch(Exception ex){Error(ex);}finally{SetBusy(false);}
    }
@@ -131,7 +131,7 @@ public partial class MainWindow
          var updated=doc.Copy();updated.Code=chosen.Code;updated.Mid="";
          if(clone)updated.Id=Design.NewId();
          await LoadDesign(updated,null,true);
-         Tell("Кузов изменён. Проверь положение слоёв и размер надписей перед публикацией.");
+         Tell(T("Кузов изменён. Проверь положение слоёв и размер надписей перед публикацией.","Vehicle changed. Check layer positions and text size before publishing."));
       }catch(Exception ex){Error(ex);}
    }
    async void LibraryClick(object sender,RoutedEventArgs e)
@@ -144,13 +144,13 @@ public partial class MainWindow
                 if(AskSave())await LoadDesign(store.OpenItem(entry.Id),null);
                 break;
              case "remove" when entry!=null:
-                if(MessageBox.Show(this,"Отключить «"+entry.Name+"» и собрать библиотеку без этой работы? Сохранённые файлы .vinyl останутся на месте.","Убрать из мода",MessageBoxButton.OKCancel,MessageBoxImage.Information)!=MessageBoxResult.OK)return;
-                SetBusy(true,"Обновление библиотеки","Готовлю оставшиеся работы…");
+                if(MessageBox.Show(this,T("Отключить «","Disable “")+entry.Name+T("» и собрать библиотеку без этой работы? Сохранённые файлы .vinyl останутся на месте.","” and rebuild the library without this project? Your saved .vinyl files will remain in place."),T("Убрать из мода","Remove from mod"),MessageBoxButton.OKCancel,MessageBoxImage.Information)!=MessageBoxResult.OK)return;
+                SetBusy(true,T("Обновление библиотеки","Updating library"),T("Готовлю оставшиеся работы…","Preparing the remaining designs…"));
                 await store.Remove(entry.Id,s=>BusyDetail.Text=s);
-                store.Choose(doc);RefreshCards();Tell("Работа убрана из мода. Изменения вступят в силу при следующем запуске.");
+                store.Choose(doc);RefreshCards();Tell(T("Работа убрана из мода. Изменения вступят в силу при следующем запуске.","Design removed from the mod. Changes will apply on the next launch."));
                 break;
              case "rollback":
-                store.Rollback();store.Choose(doc);RefreshCards();Tell("Восстановлен предыдущий набор. Перезапусти игру, когда будешь готов.");break;
+                store.Rollback();store.Choose(doc);RefreshCards();Tell(T("Восстановлен предыдущий набор. Перезапусти игру, когда будешь готов.","Previous set restored. Restart the game when you are ready."));break;
              case "sample":
                 if(AskSave())await LoadDesign(Design.Sample(),null);
                 break;

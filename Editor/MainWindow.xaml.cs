@@ -21,8 +21,8 @@ public partial class MainWindow:Window
     long editTime;
     static readonly string[] Swatches=["#FAFAF2","#BDC3C7","#686E78","#171B20","#183642","#176A66","#416746","#A69A7A","#E84030","#F47322","#FFD33D","#D3FA63","#39D6C1","#4C98FE","#A382FF","#FE81AC"];
     static readonly string[] Paints=["#E7E8DE","#A7ACB2","#30343C","#BE342D","#18574C","#4C6598","#F1AE33"];
-    static readonly (string title,string key,double min,double max)[] Params=[
-       ("По X","X",0,100),("По Y","Y",0,100),("Ширина","Width",.1,160),("Высота","Height",.1,180),("Угол, °","Angle",-180,180),("Альфа, %","Opacity",0,100)];
+    readonly (string title,string key,double min,double max)[] Params=[
+       (T("По X","X"),"X",0,100),(T("По Y","Y"),"Y",0,100),(T("Ширина","Width"),"Width",.1,160),(T("Высота","Height"),"Height",.1,180),(T("Угол, °","Angle, °"),"Angle",-180,180),(T("Альфа, %","Opacity, %"),"Opacity",0,100)];
     readonly List<(Slider bar,TextBox field)> fields=[];
     readonly Dictionary<string,Button> viewButtons=[];
     static SolidColorBrush Brush(string color)=>new(Design.Parse(color));
@@ -35,7 +35,7 @@ public partial class MainWindow:Window
        Height=Math.Min(Height,SystemParameters.WorkArea.Height-42);
        SurfacePicker.ItemsSource=Decal.Planes;Face.ItemsSource=Sprite.Fonts;
        foreach(var (label,icon,kind) in new (string,string,Shape)[]{
-          ("Текст","\uE8D2",Shape.Text),("Картинка","\uEB9F",Shape.Image),("Полоса","\uE8AB",Shape.Slash),("Фигуры","\uE7C3",Shape.Box)
+          (T("Текст","Text"),"\uE8D2",Shape.Text),(T("Картинка","Image"),"\uEB9F",Shape.Image),(T("Полоса","Stripe"),"\uE8AB",Shape.Slash),(T("Фигуры","Shapes"),"\uE7C3",Shape.Box)
        }){
           var stack=new StackPanel{Orientation=Orientation.Horizontal};
           stack.Children.Add(new TextBlock{Text=icon,FontFamily=new FontFamily("Segoe MDL2 Assets"),Foreground=Brush("#D3FA63"),Margin=new Thickness(0,0,7,0)});
@@ -46,12 +46,13 @@ public partial class MainWindow:Window
        foreach(var item in Params)ParamRow(item.title,item.key,item.min,item.max);
        foreach(var s in Swatches)Swatch(LayerSwatches,s,false);
        foreach(var s in Paints)Swatch(BaseSwatches,s,true);
-       foreach(var s in new[]{"3D","Лево","Право","Верх","Перед","Зад","UV"}){
-          var button=new Button{Content=s,Style=StyleOf("Ghost"),FontSize=12,Padding=new Thickness(9,4,9,4),MinHeight=29};
+       foreach(var s in new[]{"3D","Left","Right","Top","Front","Rear","UV"}){
+          var title=s switch{"Left"=>T("Лево","Left"),"Right"=>T("Право","Right"),"Top"=>T("Верх","Top"),"Front"=>T("Перед","Front"),"Rear"=>T("Зад","Rear"),_=>s};
+          var button=new Button{Content=title,Style=StyleOf("Ghost"),FontSize=12,Padding=new Thickness(9,4,9,4),MinHeight=29};
           viewButtons.Add(s,button);Views.Children.Add(button);
           button.Click+=(_,_)=>SetView(s);
        }
-       SetBusy(true,"Загрузка каталога","Читаю список автомобилей…");
+       SetBusy(true,T("Загрузка каталога","Loading catalogue"),T("Читаю список автомобилей…","Reading vehicle list…"));
     }
     void ShowShapes(Button button)
     {
@@ -75,7 +76,7 @@ public partial class MainWindow:Window
        foreach(var w in new GridLength[]{new(73),new(1,GridUnitType.Star),new(57)})g.ColumnDefinitions.Add(new ColumnDefinition{Width=w});
        g.Children.Add(new TextBlock{Text=label,FontSize=12,Foreground=Brush("#C8CDD2")});
        var slider=new Slider{Minimum=min,Maximum=max,TickFrequency=.1,IsSnapToTickEnabled=true,IsMoveToPointEnabled=true,VerticalAlignment=VerticalAlignment.Center,Margin=new Thickness(0,0,7,0)};
-       var field=new TextBox{FontFamily=new FontFamily("Consolas"),FontSize=12,MaxLength=7,MinHeight=26,TextAlignment=TextAlignment.Center,Padding=new Thickness(3,3,3,3),ToolTip=label+" • "+(name=="Angle"?"градусы":"%")};
+       var field=new TextBox{FontFamily=new FontFamily("Consolas"),FontSize=12,MaxLength=7,MinHeight=26,TextAlignment=TextAlignment.Center,Padding=new Thickness(3,3,3,3),ToolTip=label+" • "+(name=="Angle"?T("градусы","degrees"):"%")};
        field.GotKeyboardFocus+=(_,_)=>field.SelectAll();
        slider.ValueChanged+=(_,_)=>{if(!syncing&&Current!=null)SetParam(index,slider.Value);};
        slider.PreviewMouseLeftButtonDown+=(_,_)=>EndGroup();
@@ -123,14 +124,14 @@ public partial class MainWindow:Window
     }
     async Task LoadDesign(Design next,string? filename,bool edited=false)
     {
-        SetBusy(true,"Чтение кузова",store.Find(next.Code).Title);
+        SetBusy(true,T("Чтение кузова","Loading body"),store.Find(next.Code).Title);
         try{
             store.Choose(next);
             var mesh=(doc.Code==next.Code?vehicle:null)??await store.ReadVehicle(next.Code);
             vehicle=mesh;doc=next;path=filename;dirty=edited;selected=doc.Layers.FindLastIndex(d=>d.Text=="73"&&d.Shape==Shape.Text);if(selected<0)selected=doc.Layers.Count-1;
             scene=null;past.Clear();future.Clear();EndGroup();Refresh();
             SetView("3D");
-            Tell(filename==null?"Готово. Выбери слой или добавь свой рисунок.":"Открыт проект  ·  "+Path.GetFileName(filename));
+            Tell(filename==null?T("Готово. Выбери слой или добавь свой рисунок.","Ready. Select a layer or add your own artwork."):T("Открыт проект  ·  ","Project opened  ·  ")+Path.GetFileName(filename));
         } finally{SetBusy(false);}
     }
     void Refresh()
@@ -144,7 +145,7 @@ public partial class MainWindow:Window
     void RefreshLayers()
     {
         bool guard=syncing;syncing=true;
-        LayerCount.Text=$"СЛОИ    {doc.Layers.Count}";
+        LayerCount.Text=T($"СЛОИ    {doc.Layers.Count}",$"LAYERS    {doc.Layers.Count}");
         NoLayers.Visibility=doc.Layers.Count==0?Visibility.Visible:Visibility.Collapsed;
         LayerList.ItemsSource=doc.Layers.AsEnumerable().Reverse().ToArray();
         LayerList.SelectedItem=Current;
@@ -178,12 +179,12 @@ public partial class MainWindow:Window
        bool exists=library.Works.Any(q=>q.Id==doc.Id);
        Counter.Text=library.Works.Count.ToString();
        if(Card.SelectedItem is Slot s)Card.ToolTip=s.Group+"  /  "+s.Name+"    ·    "+s.Mid;
-       PublishLabel.Text=exists?"Обновить мод":"Добавить в игру";
+       PublishLabel.Text=exists?T("Обновить мод","Update mod"):T("Добавить в игру","Add to game");
        PublishButton.IsEnabled=store.CanPublish&&Card.SelectedItem!=null&&(exists||library.Works.Count<16);
        CardInfo.Text=!store.CanPublish?T("Чтобы собрать мод, выбери папку Vodka в настройках.","Select a Vodka folder in Settings to publish a mod."):
-           Card.SelectedItem==null?"Все карточки модели заняты.":
-           (library.Works.Count>=16&&!exists)?"Установлено 16 работ. Освободи одно место в «Мои моды».":
-           "Изменяемые окраски. Для этой карточки заменится штатный рисунок.";
+           Card.SelectedItem==null?T("Все карточки модели заняты.","All cards for this model are taken."):
+           (library.Works.Count>=16&&!exists)?T("Установлено 16 работ. Освободи одно место в «Мои моды».","16 designs installed. Free up a slot in My mods."):
+           T("Изменяемые окраски. Для этой карточки заменится штатный рисунок.","Customizable Liveries. This replaces the original artwork on the selected card.");
        syncing=guard;
     }
     void SyncActions()

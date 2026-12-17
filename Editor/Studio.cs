@@ -23,7 +23,7 @@ public sealed class Studio
        comet=Path.Combine(mods,"CometSamurai");
        Folder=isolation==null?Path.Combine(mods,"VinylStudio"):Path.Combine(isolation,"Library");
        Projects=Path.Combine(isolation??home,"Projects");
-       if(!File.Exists(bridge))throw new FileNotFoundException("Рядом с редактором нет VinylBridge.exe.");
+       if(!File.Exists(bridge))throw new FileNotFoundException(T("Рядом с редактором нет VinylBridge.exe.","VinylBridge.exe is missing from the editor folder."));
        if(!File.Exists(Path.Combine(game,"levels.rpf")))throw new DirectoryNotFoundException(T("Не найдена папка с игрой.","Could not find your game."));
        try{Directory.CreateDirectory(Projects);}
        catch(UnauthorizedAccessException)when(isolation==null){
@@ -46,22 +46,23 @@ public sealed class Studio
     {
         var psi=new ProcessStartInfo(bridge){UseShellExecute=false,CreateNoWindow=true,RedirectStandardError=true,RedirectStandardOutput=true,
           StandardErrorEncoding=Encoding.UTF8,StandardOutputEncoding=Encoding.UTF8,WorkingDirectory=AppContext.BaseDirectory};
+        psi.Environment["VINYL_LANGUAGE"]=Location.Language;
         foreach(var a in args)psi.ArgumentList.Add(a);
-        using var child=Process.Start(psi)??throw new InvalidOperationException("Не удалось запустить модуль экспорта.");
+        using var child=Process.Start(psi)??throw new InvalidOperationException(T("Не удалось запустить модуль экспорта.","Could not start the export module."));
         var error=child.StandardError.ReadToEndAsync();
         using var output=new MemoryStream();
         if(progress==null)await child.StandardOutput.BaseStream.CopyToAsync(output);
         else while(await child.StandardOutput.ReadLineAsync() is string line)progress(line);
         await child.WaitForExitAsync();
         var msg=(await error).Trim();
-        if(child.ExitCode!=0)throw new InvalidOperationException(msg.Length>0?msg[..Math.Min(640,msg.Length)]:"Модуль экспорта завершился с ошибкой.");
+        if(child.ExitCode!=0)throw new InvalidOperationException(msg.Length>0?msg[..Math.Min(640,msg.Length)]:T("Модуль экспорта завершился с ошибкой.","Export module failed."));
         return output.ToArray();
     }
     public async Task Initialize()
     {
         if(Cars.Count>0)return;
         var json=await Invoke(["list",game,Location.Language]);
-        Cars=JsonSerializer.Deserialize<List<Car>>(json,Design.Json)??throw new InvalidDataException("Пустой каталог.");
+        Cars=JsonSerializer.Deserialize<List<Car>>(json,Design.Json)??throw new InvalidDataException(T("Пустой каталог.","Empty catalogue."));
         foreach(var c in Cars){
            c.Slots=c.Slots.DistinctBy(k=>k.Style).OrderBy(k=>k.Count!=1).ToList();
            foreach(var group in c.Slots.GroupBy(s=>s.Name).Where(g=>g.Count()>1)){
@@ -69,7 +70,7 @@ public sealed class Studio
            }
         }
     }
-    public Car Find(string code)=>Cars.FirstOrDefault(c=>c.Code==code)??throw new InvalidDataException("Нет модели "+code);
+    public Car Find(string code)=>Cars.FirstOrDefault(c=>c.Code==code)??throw new InvalidDataException(T("Нет модели ","Unknown model · ")+code);
     public async Task<Vehicle> ReadVehicle(string code)
     {
        Find(code);
@@ -92,7 +93,7 @@ public sealed class Studio
         public string Generation {get;set;}="off";
         public List<Item> Works {get;set;}=[];
     }
-    string Set(string id)=>Design.IsId(id)?Path.Combine(Folder,"sets",id):throw new InvalidDataException("Неверный номер библиотеки.");
+    string Set(string id)=>Design.IsId(id)?Path.Combine(Folder,"sets",id):throw new InvalidDataException(T("Неверный номер библиотеки.","Invalid library identifier."));
     string Pointer(bool old=false)=>Path.Combine(Folder,old?"previous.txt":"active.txt");
     public bool Disabled=>File.Exists(Path.Combine(Folder,"disabled"));
     public bool HasPrevious=>File.Exists(Pointer(true))&&File.ReadAllText(Pointer(true)).Trim()!=Current().Generation;
@@ -105,7 +106,7 @@ public sealed class Studio
         string dir=Set(id);
         var lib=JsonSerializer.Deserialize<Library>(File.ReadAllBytes(Path.Combine(dir,"manifest.json")),Design.Json);
         if(lib==null||lib.Generation!=id||lib.Works==null||lib.Works.Count>16||lib.Works.Any(i=>!Design.IsId(i.Id))||!File.Exists(Path.Combine(dir,"ready")))
-           throw new InvalidDataException("Не удалось прочитать опубликованную библиотеку.");
+           throw new InvalidDataException(T("Не удалось прочитать опубликованную библиотеку.","Could not read the published library."));
         return lib;
     }
     static string Project(string dir,string key)=>Path.Combine(dir,"projects",key+".vinyl");
@@ -114,7 +115,7 @@ public sealed class Studio
     {
         var l=Current();var item=l.Works.Single(x=>x.Id==id);
         var d=Design.Load(Project(Set(l.Generation),id));
-        if(d.Id!=id||d.Code!=item.Code||d.Mid!=item.Mid)throw new InvalidDataException("Проект не соответствует описанию.");
+        if(d.Id!=id||d.Code!=item.Code||d.Mid!=item.Mid)throw new InvalidDataException(T("Проект не соответствует описанию.","The project does not match its description."));
         return d;
     }
     public List<Slot> Available(Design d)
@@ -133,9 +134,9 @@ public sealed class Studio
         Directory.CreateDirectory(Folder);
         foreach(var p in new[]{Folder,Path.GetDirectoryName(Folder)!,Path.Combine(Folder,"sets")})
             if(Directory.Exists(p)&&File.GetAttributes(p).HasFlag(FileAttributes.ReparsePoint))
-                throw new IOException("Для библиотеки нужна обычная папка.");
+                throw new IOException(T("Для библиотеки нужна обычная папка.","Choose a regular directory for the library."));
         try{return new FileStream(Path.Combine(Folder,"editing.lock"),FileMode.OpenOrCreate,FileAccess.ReadWrite,FileShare.None,1,FileOptions.DeleteOnClose);}
-        catch(IOException){throw new IOException("Из другого окна уже идёт экспорт. Дождись его завершения.");}
+        catch(IOException){throw new IOException(T("Из другого окна уже идёт экспорт. Дождись его завершения.","An export is already running in another window. Please wait until it finishes."));}
     }
     void Activate(string id,string prior)
     {
@@ -146,7 +147,7 @@ public sealed class Studio
     public void Rollback()
     {
         using var guard=Lock();
-        if(!HasPrevious)throw new InvalidOperationException("Нет предыдущего набора.");
+        if(!HasPrevious)throw new InvalidOperationException(T("Нет предыдущего набора.","No previous set available."));
         Activate(Current(true).Generation,Current().Generation);
     }
     public async Task Publish(Design d,byte[] png,Action<string> progress)
@@ -154,17 +155,17 @@ public sealed class Studio
         d.Validate();
         using var guard=Lock();
         var old=Current();var car=Find(d.Code);
-        var slot=Available(d).FirstOrDefault(s=>s.Mid==d.Mid)??throw new InvalidOperationException("Нет свободной карточки. Выбери другую.");
+        var slot=Available(d).FirstOrDefault(s=>s.Mid==d.Mid)??throw new InvalidOperationException(T("Нет свободной карточки. Выбери другую.","This card is unavailable. Select another one."));
         var item=new Item{Id=d.Id,Name=d.Name,Code=d.Code,Mid=d.Mid,Car=car.Title,Label=slot.Name,Primary=d.Primary};
         var next=new Library{Generation=Design.NewId(),Works=old.Works.Where(x=>x.Id!=d.Id).Append(item).ToList()};
-        if(next.Works.Count>16)throw new InvalidOperationException("Одновременно можно подключить 16 проектов. Удали один из библиотеки.");
+        if(next.Works.Count>16)throw new InvalidOperationException(T("Одновременно можно подключить 16 проектов. Удали один из библиотеки.","Up to 16 projects can be active. Remove one from your library."));
         await Commit(old,next,d,png,progress);
     }
     public async Task Remove(string id,Action<string> progress)
     {
         using var guard=Lock();
         var old=Current();var keep=old.Works.Where(i=>i.Id!=id).ToList();
-        if(keep.Count==old.Works.Count)throw new InvalidOperationException("Проект уже удалён.");
+        if(keep.Count==old.Works.Count)throw new InvalidOperationException(T("Проект уже удалён.","The project has already been removed."));
         await Commit(old,new Library{Generation=Design.NewId(),Works=keep},null,null,progress);
     }
     async Task Commit(Library old,Library next,Design? doc,byte[]? png,Action<string> progress)
@@ -172,7 +173,7 @@ public sealed class Studio
         string discard=File.Exists(Pointer(true))?File.ReadAllText(Pointer(true)).Trim():"off";
         if(next.Works.Count==0){Activate("off",old.Generation);Prune(discard);return;}
         string folder=Set(next.Generation);
-        if(Directory.Exists(folder))throw new IOException("Папка экспорта занята.");
+        if(Directory.Exists(folder))throw new IOException(T("Папка экспорта занята.","The export folder is in use."));
         Directory.CreateDirectory(folder);
         try {
             Directory.CreateDirectory(Path.Combine(folder,"projects"));
@@ -189,7 +190,7 @@ public sealed class Studio
             await File.WriteAllBytesAsync(Path.Combine(folder,"manifest.json"),JsonSerializer.SerializeToUtf8Bytes(next,Design.Json));
             await Invoke(["publish",game,folder,comet],progress);
             var ready=File.ReadAllLines(Path.Combine(folder,"ready"));
-            if(ready.Length!=8||ready[0]!="VINYL1"||ready[1]!=next.Generation)throw new InvalidDataException("Неполная сборка мода.");
+            if(ready.Length!=8||ready[0]!="VINYL1"||ready[1]!=next.Generation)throw new InvalidDataException(T("Неполная сборка мода.","The mod build is incomplete."));
             Activate(next.Generation,old.Generation);
         } catch { Prune(next.Generation,next);throw; }
         Prune(discard);

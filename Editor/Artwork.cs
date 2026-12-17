@@ -16,10 +16,10 @@ public sealed class Sprite
         using var s=new MemoryStream(b,false);
         var decoder=BitmapDecoder.Create(s,BitmapCreateOptions.IgnoreColorProfile,BitmapCacheOption.OnDemand);
         if(decoder is not PngBitmapDecoder && decoder is not JpegBitmapDecoder)
-            throw new InvalidDataException("Выбери PNG или JPEG.");
+            throw new InvalidDataException(T("Выбери PNG или JPEG.","Select a PNG or JPEG file."));
         var f=decoder.Frames[0];
         if(f.PixelHeight<=0||f.PixelWidth<=0||f.PixelHeight>8192||f.PixelWidth>8192||(long)f.PixelHeight*f.PixelWidth>26000000)
-            throw new InvalidDataException("Максимум 26 Мп и 8192 пикселя по одной стороне.");
+            throw new InvalidDataException(T("Максимум 26 Мп и 8192 пикселя по одной стороне.","Images can be up to 26 MP and 8192 pixels per side."));
         return(f.PixelWidth,f.PixelHeight);
     }
     public static Sprite FromImage(byte[] b)
@@ -48,7 +48,7 @@ public sealed class Sprite
         }
         var bmp=new RenderTargetBitmap(w,h,96,96,PixelFormats.Pbgra32);
         bmp.Render(visual);bmp.Freeze();var glyphs=new Sprite(bmp);
-        if(!glyphs.pixels.Any(p=>p>>24>0))throw new InvalidOperationException("Не удалось отрисовать надпись. Проверь выбранный шрифт.");
+        if(!glyphs.pixels.Any(p=>p>>24>0))throw new InvalidOperationException(T("Не удалось отрисовать надпись. Проверь выбранный шрифт.","Could not render the text. Check the selected font."));
         return glyphs;
     }
     Vector4 At(int pos)

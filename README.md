@@ -9,7 +9,7 @@ Vinyl Studio is a Windows x64 livery editor for a compatible local game installa
 1. Open [Windows builds](https://github.com/drdredd007/VinylStudio/actions/workflows/build.yml), pick a successful **main** run and download **VinylStudio-windows-x64** under Artifacts. Sign in to GitHub to download an Actions artifact.
 2. Extract the entire folder to a writable location outside your game files. Run **VinylStudio.exe**. The Windows artifact includes .NET.
 3. Choose the folder containing `levels.rpf` or its parent if the subfolder is called `Game`. Vinyl Studio reads the model, paint UVs and text directly from your installation. It never starts the game.
-4. The Vodka folder is optional. Leave it empty for project editing and PNG export. Use the gear icon to change folders or language again. The first public build reads in-game names in both English and Russian. Interface translation is in progress.
+4. The Vodka folder is optional. Leave it empty for project editing and PNG export. Use the gear icon to change folders or language again. The editor, setup, export messages and in-game names support English and Russian. Your own project names and labels are preserved.
 
 ![Choose a game folder](Docs/setup.png)
 
