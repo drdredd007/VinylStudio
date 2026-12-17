@@ -1,0 +1,26 @@
+# Building Vinyl Studio
+
+Use Windows x64, PowerShell 7, .NET 10 SDK, Python 3.11 or later, Rust stable with the x64 MSVC target and the Visual Studio C++ build tools with a Windows SDK. Run from a clean checkout in a Developer PowerShell shell.
+
+```powershell
+./Scripts/build.ps1 -SelfContained
+```
+
+The output is `work/package/VinylStudio`. Omit `-SelfContained` for a smaller package requiring the .NET 10 Desktop Runtime. Pass `-Python py` to use the Windows Python launcher.
+
+## Reproducible inputs
+
+- `Scripts/prepare.py` fetches the pinned OpenRage revision from GitHub. It checks every required file against `Scripts/openrage.sha256`. Alternatively pass `-OpenRage <folder>` with a clean checkout of that revision.
+- The script stages the reader in `work/reader`, adds two read-only accessors and a compression cache. No changes are made to the supplied checkout. `Cargo.lock` pins the library graph.
+- After the first complete build, `-Offline` reuses verified OpenRage inputs and the Cargo cache. The appropriate .NET runtime packs must also be available for the selected publish mode.
+- Rust tests and a QA-only editor build exercise the catalogue, project serialization and first-run path handling with temporary fixtures. Only the production editor is packaged. Neither CI nor the tests require a game or a launcher.
+- `work/` is disposable build output. Never use it to store user projects. Keep the release output clean, as previous publish files can interfere with packaging.
+
+## Source layout
+
+- `Editor/` contains the WPF application and CPU preview renderer.
+- `Native/` contains the local file reader, compatibility index and mod export pipeline. The editor launches VinylBridge as a separate process and receives model data through a pipe.
+- `Native/mount.rs` contains the selection logic for an integrated Vodka reader. It is an integration source fragment, not a standalone plugin.
+- `Scripts/` and `.github/workflows/build.yml` implement the same local and GitHub build. The workflow has read-only repository permissions.
+
+The launcher, the game and local extensions are separate from the published editor. Building Vinyl Studio must never launch or repackage them.

@@ -1,0 +1,160 @@
+global using System.IO;
+global using System.Globalization;
+global using System.Numerics;
+global using System.Text.Json;
+global using System.Windows;
+global using System.Windows.Media;
+global using System.Windows.Media.Imaging;
+using System.IO.Compression;
+using System.Text.Json.Serialization;
+namespace VinylStudio;
+
+public sealed class Car
+{
+    public string Code {get;set;}="";
+    public string Title {get;set;}="";
+    public List<Slot> Slots {get;set;}=[];
+    public override string ToString()=>Title;
+}
+public sealed class Slot
+{
+    public string Mid {get;set;}="";
+    public string Style {get;set;}="";
+    public string Name {get;set;}="";
+    public string Group {get;set;}="";
+    public int Count {get;set;}
+    [JsonIgnore] public string Suffix {get;set;}="";
+    public override string ToString()=>Name + Suffix + (Count>1 ? "  ·  комплект" : "");
+}
+public enum Shape { Box, Oval, Slash, Text, Image, Chevron, Star, Ring }
+public enum Plane { Sides, Right, Left, Top, Hood, Tail, Wrap, Atlas }
+public sealed class Decal
+{
+    public static readonly string[] Kinds=["Прямоугольник","Эллипс","Полоса","Текст","Изображение","Шеврон","Звезда","Кольцо"];
+    public static readonly string[] Planes=["Оба борта","Правый борт","Левый борт","Сверху","Спереди","Сзади","По кругу","UV-развёртка"];
+    public string Name {get;set;}="";
+    public Shape Shape {get;set;}
+    public Plane Plane {get;set;}
+    public bool Visible {get;set;}=true;
+    public bool Flip {get;set;}
+    public bool Readable {get;set;}=true;
+    public double X {get;set;}=50;
+    public double Y {get;set;}=50;
+    public double Width {get;set;}=20;
+    public double Height {get;set;}=22;
+    public double Angle {get;set;}
+    public double Opacity {get;set;}=100;
+    public string Color {get;set;}="#EBFF48";
+    public string Text {get;set;}="73";
+    public string Asset {get;set;}="";
+    public int Font {get;set;}
+    public bool Italic {get;set;}
+    [JsonIgnore] public string Caption => Name.Length>0?Name:Shape==Shape.Text ? Text : Kinds[(int)Shape];
+    [JsonIgnore] public string Sub => Planes[(int)Plane] + "   ·   "+ Math.Round(Opacity)+"%";
+    [JsonIgnore] public string Icon=> Shape switch {Shape.Text=>"T",Shape.Oval=>"●",Shape.Image=>"◩",Shape.Slash=>"▰",Shape.Star=>"★",Shape.Chevron=>"❯",Shape.Ring=>"○",_=>"■"};
+    [JsonIgnore] public string Eye=>Visible?"◉":"○";
+    [JsonIgnore] public double Dim=>Visible?1:0.45;
+    public Decal Copy()=> (Decal)MemberwiseClone();
+}
+
+public sealed class Design
+{
+    public const int Limit=80;
+    public int Version {get;set;}=1;
+    public string Id {get;set;}=NewId();
+    public string Name {get;set;}="Новая окраска";
+    public string Code {get;set;}="cometretro";
+    public string Mid {get;set;}="";
+    public string Base {get;set;}="#E1E5EA";
+    public bool Primary {get;set;}
+    public List<Decal> Layers {get;set;}=[];
+    [JsonIgnore] public Dictionary<string,byte[]> Assets {get;set;}=new();
+    public static string NewId()=>Guid.NewGuid().ToString("N");
+    public Design Copy()
+    {
+        var copy=(Design)MemberwiseClone();copy.Layers=Layers.Select(s=>s.Copy()).ToList();
+        copy.Assets=Layers.Select(s=>s.Asset).Where(s=>s.Length>0).Distinct().ToDictionary(k=>k,k=>Assets[k]);
+        return copy;
+    }
+    public static Design Sample()=>new() {
+       Name="Apex 73",Base="#CBD1D0",
+       Layers=[
+         new(){Shape=Shape.Slash,Plane=Plane.Wrap,X=11,Y=50,Width=44,Height=165,Angle=-7,Color="#19343E",Name="Графит • корма"},
+         new(){Shape=Shape.Slash,Plane=Plane.Wrap,X=32.4,Y=50,Width=15,Height=165,Angle=-7,Color="#F24D25",Name="Коралловая полоса"},
+         new(){Shape=Shape.Slash,Plane=Plane.Wrap,X=41.7,Y=50,Width=2.2,Height=165,Angle=-7,Color="#19343E",Name="Контур"},
+         new(){Shape=Shape.Box,Plane=Plane.Sides,X=50,Y=90,Width=52,Height=3.0,Color="#19343E",Name="Нижняя линия"},
+         new(){Shape=Shape.Box,Plane=Plane.Sides,X=51,Y=94,Width=52,Height=2,Color="#F24D25",Name="Акцент"},
+         new(){Shape=Shape.Oval,X=55,Y=62,Width=9.6,Height=35.1,Color="#19343E",Name="Круг • борт"},
+         new(){Shape=Shape.Oval,X=55,Y=62,Width=8.98,Height=32.8,Color="#FFFFF6",Name="Поле номера"},
+         new(){Shape=Shape.Text,X=55,Y=62,Width=6.9,Height=18.9,Text="73",Italic=true,Color="#19343E"},
+         new(){Shape=Shape.Box,Plane=Plane.Top,X=43.7,Y=15,Width=11.2,Height=34,Color="#19343E",Name="Полоса • капот"},
+         new(){Shape=Shape.Box,Plane=Plane.Top,X=52.8,Y=15,Width=4.8,Height=34,Color="#F24D25",Name="Акцент • капот"},
+         new(){Shape=Shape.Text,Plane=Plane.Sides,X=55,Y=82.7,Width=9.8,Height=2.55,Text="APEX  RACING",Italic=true,Color="#19343E"},
+       ]
+    };
+    public static readonly JsonSerializerOptions Json=new(JsonSerializerDefaults.Web){WriteIndented=true};
+    public static bool IsId(string? s)=>s!=null&&Guid.TryParseExact(s,"N",out _);
+    public static Color Parse(string s)
+    {
+       if(s!=null && s.Length==7 && s[0]=='#' && uint.TryParse(s.AsSpan(1), NumberStyles.HexNumber,CultureInfo.InvariantCulture,out var k))
+            return Color.FromRgb((byte)(k>>16),(byte)(k>>8),(byte)k);
+       throw new InvalidDataException("Укажи цвет в формате #RRGGBB.");
+    }
+    public void Validate()
+    {
+        if(Version!=1||!IsId(Id)||string.IsNullOrWhiteSpace(Name)||Name.Length>80||Code is not {Length:>0 and <=60}||Mid==null||Layers==null||Layers.Count>Limit)
+            throw new InvalidDataException("Проект повреждён или создан другой версией редактора.");
+        Parse(Base);
+        foreach(var d in Layers){
+           if(d==null||!Enum.IsDefined(d.Shape)||!Enum.IsDefined(d.Plane)||d.Text is not {Length:<=120}||d.Name is not {Length:<=80}||d.Asset==null
+            || d.Font is <0 or >4||d.Width is <0.1 or >500 || d.Height is <0.1 or >500 || d.X is <-200 or >300 ||d.Y is <-200 or >300
+            || d.Angle is <-360 or >360|| d.Opacity is <0 or >100 || (d.Shape==Shape.Image?!IsId(d.Asset):d.Asset.Length>0))
+             throw new InvalidDataException("Недопустимый слой в проекте.");
+           Parse(d.Color);
+        }
+    }
+    public static void Atomic(string path,Action<Stream> write)
+    {
+       var part=path+"."+NewId()+".tmp";
+       try {
+          using(var s=new FileStream(part,FileMode.CreateNew,FileAccess.Write,FileShare.None)){write(s);s.Flush(true);}
+          File.Move(part,path,true);
+       } finally { if(File.Exists(part))File.Delete(part); }
+    }
+    public void Save(string path)
+    {
+        Validate();
+        var assets=Copy().Assets;
+        if(assets.Values.Sum(x=>(long)x.Length)>48L<<20) throw new InvalidDataException("Изображения проекта занимают больше 48 МБ.");
+        Atomic(path,stream=>{
+            using var zip=new ZipArchive(stream,ZipArchiveMode.Create,true);
+            using(var meta=zip.CreateEntry("design.json").Open())JsonSerializer.Serialize(meta,this,Json);
+            foreach(var pair in assets){
+              using var z=zip.CreateEntry("media/"+pair.Key,CompressionLevel.NoCompression).Open();
+              z.Write(pair.Value);
+            }
+        });
+    }
+    public static byte[] ReadAsset(string file)
+    {
+       if(new FileInfo(file).Length>20<<20)throw new InvalidDataException("Один файл может занимать до 20 МБ.");
+       return File.ReadAllBytes(file);
+    }
+    public static Design Load(string file)
+    {
+        using var zip=ZipFile.OpenRead(file);
+        long total=0;
+        byte[] Read(string name,int max) {
+            var entry=zip.GetEntry(name)??throw new InvalidDataException("В проекте отсутствует "+name);
+            if(entry.Length>max||(total+=entry.Length)>(49L<<20))throw new InvalidDataException("Слишком большой проект.");
+            using var s=entry.Open();var b=new byte[(int)entry.Length];s.ReadExactly(b);
+            if(s.ReadByte()!=-1)throw new InvalidDataException("Повреждённое вложение.");return b;
+        }
+        var doc=JsonSerializer.Deserialize<Design>(Read("design.json",1<<20),Json)??throw new InvalidDataException("Пустой проект.");
+        doc.Validate();
+        foreach(var k in doc.Layers.Select(x=>x.Asset).Where(x=>x.Length>0).Distinct()){
+           var b=Read("media/"+k,20<<20);Sprite.ValidateImage(b);doc.Assets.Add(k,b);
+        }
+        return doc;
+    }
+}

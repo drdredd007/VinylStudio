@@ -1,0 +1,152 @@
+namespace VinylStudio;
+
+public sealed class Sprite
+{
+    public static readonly string[] Fonts=["Segoe UI Black","Arial Black","Bahnschrift","Impact","Georgia"];
+    public readonly int W,H;
+    readonly uint[] pixels;
+    public Sprite(BitmapSource image)
+    {
+        if(image.Format!=PixelFormats.Pbgra32)image=new FormatConvertedBitmap(image,PixelFormats.Pbgra32,null,0);
+        W=image.PixelWidth;H=image.PixelHeight;
+        pixels=new uint[W*H];image.CopyPixels(pixels,W*4,0);
+    }
+    public static (int width,int height) ValidateImage(byte[] b)
+    {
+        using var s=new MemoryStream(b,false);
+        var decoder=BitmapDecoder.Create(s,BitmapCreateOptions.IgnoreColorProfile,BitmapCacheOption.OnDemand);
+        if(decoder is not PngBitmapDecoder && decoder is not JpegBitmapDecoder)
+            throw new InvalidDataException("Выбери PNG или JPEG.");
+        var f=decoder.Frames[0];
+        if(f.PixelHeight<=0||f.PixelWidth<=0||f.PixelHeight>8192||f.PixelWidth>8192||(long)f.PixelHeight*f.PixelWidth>26000000)
+            throw new InvalidDataException("Максимум 26 Мп и 8192 пикселя по одной стороне.");
+        return(f.PixelWidth,f.PixelHeight);
+    }
+    public static Sprite FromImage(byte[] b)
+    {
+        var(w,h)=ValidateImage(b);
+        using var s=new MemoryStream(b,false);
+        var img=new BitmapImage();img.BeginInit();
+        img.StreamSource=s;img.CacheOption=BitmapCacheOption.OnLoad;
+        img.CreateOptions=BitmapCreateOptions.IgnoreColorProfile;
+        if(Math.Max(w,h)>2048){if(w>=h)img.DecodePixelWidth=2048;else img.DecodePixelHeight=2048;}
+        img.EndInit();img.Freeze();return new(img);
+    }
+    public static Sprite FromText(Decal d)
+    {
+        var family=new FontFamily(Fonts[d.Font]+", Segoe UI");
+        var typeface=new Typeface(family,d.Italic?FontStyles.Italic:FontStyles.Normal,FontWeights.Bold,FontStretches.Normal);
+        var text=new FormattedText(string.IsNullOrWhiteSpace(d.Text)?" ":d.Text,CultureInfo.GetCultureInfo("ru-RU"),FlowDirection.LeftToRight,typeface,110,Brushes.White,1);
+        var geom=text.BuildGeometry(new Point(0,0));var box=geom.Bounds;
+        if(box.IsEmpty||box.Width<.01||box.Height<.01)return new Sprite(BitmapSource.Create(1,1,96,96,PixelFormats.Pbgra32,null,new byte[4],4));
+        double scale=Math.Min(1800/box.Width,520/box.Height);
+        int w=(int)Math.Max(2,Math.Ceiling(box.Width*scale)),h=(int)Math.Max(2,Math.Ceiling(box.Height*scale));
+        var visual=new DrawingVisual();
+        using(var dc=visual.RenderOpen()){
+            dc.PushTransform(new MatrixTransform(scale,0,0,scale,-box.X*scale,-box.Y*scale));
+            dc.DrawGeometry(Brushes.White,null,geom);dc.Pop();
+        }
+        var bmp=new RenderTargetBitmap(w,h,96,96,PixelFormats.Pbgra32);
+        bmp.Render(visual);bmp.Freeze();var glyphs=new Sprite(bmp);
+        if(!glyphs.pixels.Any(p=>p>>24>0))throw new InvalidOperationException("Не удалось отрисовать надпись. Проверь выбранный шрифт.");
+        return glyphs;
+    }
+    Vector4 At(int pos)
+    {
+        uint p=pixels[pos];return new Vector4(p>>16&255,p>>8&255,p&255,p>>24)*(1f/255);
+    }
+    public Vector4 Sample(float u,float v)
+    {
+        float x=Math.Clamp(u*W-.5f,0,W-1),y=Math.Clamp(v*H-.5f,0,H-1);
+        int i=(int)x,j=(int)y,a=i+j*W,b=a+(i+1<W?1:0),c=j+1<H?W:0;
+        return Vector4.Lerp(Vector4.Lerp(At(a),At(b),x-i),Vector4.Lerp(At(a+c),At(b+c),x-i),y-j);
+    }
+}
+public sealed class SpriteCache
+{
+    readonly Dictionary<string,Sprite> sprites=new();
+    public Sprite? For(Decal d,Design doc)
+    {
+        if(d.Shape is not (Shape.Image or Shape.Text))return null;
+        string key=d.Shape==Shape.Image?"p"+d.Asset:$"t{d.Font}|{d.Italic}|{d.Text}";
+        if(sprites.TryGetValue(key,out var s))return s;
+        if(sprites.Values.Sum(x=>(long)x.W*x.H)>24000000)sprites.Clear();
+        return sprites[key]=d.Shape==Shape.Image?Sprite.FromImage(doc.Assets[d.Asset]):Sprite.FromText(d);
+    }
+}
+public readonly record struct Surface(Vector3 P, Vector3 N, Vector2 Uv);
+public sealed class Artwork
+{
+    readonly Ink[] layers;
+    readonly Vector3 origin,invSize;
+    public Vector3 Base { get; }
+    public static Vector3 Rgb(string value){var c=Design.Parse(value);return new Vector3(c.R,c.G,c.B)/255f;}
+    public Artwork(Design doc,Vehicle mesh,SpriteCache cache)
+    {
+        origin=mesh.Min;invSize=Vector3.One/mesh.Size;Base=Rgb(doc.Base);
+        layers=doc.Layers.Where(x=>x.Visible&&x.Opacity>0).Select(d=>new Ink(d,mesh.Aspect(d.Plane),cache.For(d,doc))).ToArray();
+    }
+    public Vector4 Sample(in Surface surf)
+    {
+        var p=(surf.P-origin)*invSize;
+        Vector4 acc=Vector4.Zero;
+        // Front-to-back compositing of premultiplied layers, including image alpha.
+        for(int i=layers.Length-1;i>=0 && acc.W<0.99999f;i--){
+            Vector4 px=layers[i].Sample(p,surf.N,surf.Uv);
+            acc+=px*(1-acc.W);
+        }
+        return acc;
+    }
+    sealed class Ink
+    {
+        readonly Shape kind;
+        readonly Plane plane;
+        readonly Sprite? sprite;
+        readonly float x,y,asp,w,h,cos,sin,alpha;
+        readonly bool flip,readable;
+        readonly Vector4 rgb;
+        public Ink(Decal d,float aspect,Sprite? s)
+        {
+           kind=d.Shape;plane=d.Plane;asp=aspect;
+           x=(float)d.X/100;y=(float)d.Y/100;
+           w=100f/((float)d.Width*aspect);h=100f/(float)d.Height;
+           (sin,cos)=MathF.SinCos((float)d.Angle*MathF.PI/180);
+           flip=d.Flip;readable=d.Readable;
+           alpha=(float)d.Opacity/100;rgb=new(Rgb(d.Color),1);
+           sprite=s;
+        }
+        public Vector4 Sample(Vector3 p,Vector3 n,Vector2 uv)
+        {
+           float u,v,dot=1;bool mirror=false;
+           switch(plane){
+              case Plane.Sides: u=p.Y;v=1-p.Z;dot=Math.Abs(n.X);mirror=p.X<.5f&&readable&&kind is Shape.Text or Shape.Image;break;
+              case Plane.Right:u=p.Y;v=1-p.Z;dot=n.X;break;
+              case Plane.Left: u=1-p.Y;v=1-p.Z;dot=-n.X;break;
+              case Plane.Top: u=p.X;v=1-p.Y;dot=n.Z;break;
+              case Plane.Hood: u=1-p.X;v=1-p.Z;dot=n.Y;break;
+              case Plane.Tail: u=p.X;v=1-p.Z;dot=-n.Y;break;
+              case Plane.Wrap: u=p.Y;v=1-p.Z;break;
+              default:u=uv.X;v=uv.Y;break;
+           }
+           if(dot<.095f)return default;
+           float dx=(u-x)*asp,dy=v-y;
+           float a=(dx*cos+dy*sin)*w,b=(dy*cos-dx*sin)*h;
+           if(flip^mirror)a=-a;
+           if(Math.Abs(a)>.5f||Math.Abs(b)>.5f)return default;
+           var ink=rgb;
+           switch(kind){
+               case Shape.Oval: if(a*a+b*b>.25f)return default;break;
+               case Shape.Ring: if(a*a+b*b is >.25f or <.161f)return default;break;
+               case Shape.Star:
+                   float angle=MathF.Atan2(a,-b);
+                   float sect=MathF.Abs(MathF.IEEERemainder(angle,MathF.Tau/5f));
+                   if(MathF.Sqrt(a*a+b*b)*MathF.Cos(sect-1.256637f)>.1545085f)return default;
+                   break;
+               case Shape.Chevron: if(Math.Abs(a+Math.Abs(b)*1.24f-.31f)>.185f)return default;break;
+               case Shape.Image:ink=sprite!.Sample(a+.5f,b+.5f);break;
+               case Shape.Text:ink*=sprite!.Sample(a+.5f,b+.5f).W;break;
+           }
+           return ink*(alpha*Math.Min(1,(dot-.095f)*7f));
+        }
+    }
+}

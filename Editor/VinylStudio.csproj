@@ -1,0 +1,24 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <OutputType>WinExe</OutputType>
+    <TargetFramework>net10.0-windows</TargetFramework>
+    <UseWPF>true</UseWPF>
+    <Nullable>enable</Nullable>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <PlatformTarget>x64</PlatformTarget>
+    <AssemblyName>VinylStudio</AssemblyName>
+    <RootNamespace>VinylStudio</RootNamespace>
+    <ApplicationIcon Condition="Exists('VinylStudio.ico')">VinylStudio.ico</ApplicationIcon>
+    <Product>Vinyl Studio</Product>
+    <Description>Customizable livery editor for Windows</Description>
+    <Version>1.1.0</Version>
+    <DebugType>none</DebugType>
+    <Deterministic>true</Deterministic>
+    <NuGetAudit>false</NuGetAudit>
+    <StartupObject>VinylStudio.App</StartupObject>
+  </PropertyGroup>
+  <ItemGroup>
+    <RuntimeHostConfigurationOption Include="Switch.System.Windows.Media.ShouldRenderEvenWhenNoDisplayDevicesAreAvailable" Value="true" />
+    <RuntimeHostConfigurationOption Include="Switch.System.Windows.Media.ShouldNotRenderInNonInteractiveWindowStation" Value="false" />
+  </ItemGroup>
+</Project>
