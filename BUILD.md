@@ -24,3 +24,14 @@ The output is `work/package/VinylStudio`. Omit `-SelfContained` for a smaller pa
 - `Scripts/` and `.github/workflows/build.yml` implement the same local and GitHub build. The workflow has read-only repository permissions.
 
 The launcher, the game and local extensions are separate from the published editor. Building Vinyl Studio must never launch or repackage them.
+
+## Publishing a GitHub release
+
+From the commit to release, push a new version tag. Replace the example with the intended version.
+
+```sh
+git tag v1.2.3
+git push origin v1.2.3
+```
+
+After the Windows build and tests pass, GitHub Actions publishes the self-contained ZIP, a SHA-256 checksum and generated release notes. A suffix such as `v1.2.3-rc.1` marks a prerelease. Branch pushes, pull requests and manual builds only produce Actions artifacts.
