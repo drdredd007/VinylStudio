@@ -1,0 +1,27 @@
+[package]
+name = "vinyl-studio-host"
+version = "1.0.0"
+edition = "2024"
+publish = false
+
+[[bin]]
+name = "VinylHost"
+path = "main.rs"
+
+[dependencies]
+blake3 = "1"
+serde_json = "1"
+windows-sys = { version = "0.61.2", features = [
+  "Win32_Foundation",
+  "Win32_Storage_FileSystem",
+  "Win32_System_JobObjects", "Win32_System_Threading", "Win32_Security",
+] }
+
+[build-dependencies]
+cc = "1"
+
+[profile.release]
+opt-level = 3
+debug = false
+panic = "abort"
+codegen-units = 8

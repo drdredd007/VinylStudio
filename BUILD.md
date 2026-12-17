@@ -20,6 +20,7 @@ The output is `work/package/VinylStudio`. Omit `-SelfContained` for a smaller pa
 
 - `Editor/` contains the WPF application and CPU preview renderer.
 - `Native/` contains the local file reader, compatibility index and mod export pipeline. The editor launches VinylBridge as a separate process and receives model data through a pipe.
+- `Integration/` builds the optional VinylHost runner. Only three pinned Dokan SDK headers are fetched for the build. Standard tests exercise the real file callbacks against generated data. The separate mount test installs the official hash-checked and signature-checked x64 runtime on a disposable GitHub runner and mounts a synthetic read-only fixture. It never uses a game or Vodka. No driver is installed by local builds.
 - `Native/mount.rs` contains the selection logic for an integrated Vodka reader. It is an integration source fragment, not a standalone plugin.
 - `Scripts/` and `.github/workflows/build.yml` implement the same local and GitHub build. The workflow has read-only repository permissions.
 

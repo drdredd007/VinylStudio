@@ -2,12 +2,14 @@
 use std::fs::File;
 use std::io::{self, Read, Seek, SeekFrom};
 use std::path::Path;
-pub const TARGETS: [&str; 3] = [
+pub const TARGETS: [&str; 5] = [
     "packs.rpf",
     "levels.rpf",
     "data/ttdb/vehicles/ttdb_vehicles_loose_1_1.ttpf",
+    "pack/story000/story000.rpf",
+    "data.rpf",
 ];
-pub const FRAGMENTS: [&str; 3] = ["shop.smr", "wing.smr", "paint.smr"];
+pub const FRAGMENTS: [&str; 5] = ["shop.smr", "wing.smr", "paint.smr", "story.smr", "text.smr"];
 const LIMIT: usize = 160 * 1024 * 1024;
 const MAGIC: &[u8; 8] = b"COMETv1\0";
 fn bad(s: &str) -> io::Error {
@@ -76,7 +78,7 @@ impl Layer {
                 || length > buf.len()
                 || at < last
                 || at > original.max(last)
-                || (kind < 2 && end > original)
+                || (kind != 2 && end > original)
             {
                 return Err(bad("Invalid range"));
             }

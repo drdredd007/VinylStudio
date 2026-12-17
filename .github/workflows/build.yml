@@ -15,6 +15,32 @@ concurrency:
   cancel-in-progress: true
 
 jobs:
+  mount-test:
+    # Only the disposable GitHub runner installs the vendor's signed runtime.
+    if: github.event_name == 'push' || github.event_name == 'workflow_dispatch'
+    runs-on: windows-2025
+    timeout-minutes: 12
+    steps:
+      - name: Check out source
+        uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5
+        with:
+          persist-credentials: false
+      - name: Verify the read-only local view on a synthetic asset
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $msi = Join-Path $env:RUNNER_TEMP 'Dokan_x64.msi'
+          Invoke-WebRequest 'https://github.com/dokan-dev/dokany/releases/download/v2.3.1.1000/Dokan_x64.msi' -OutFile $msi
+          if ((Get-FileHash -LiteralPath $msi).Hash -ne '69ff8cb37bfec3a75921c85ffd1c6370b50a9ec4ecef2cf3a009d488dcbf5465') { throw 'Dokan package digest changed' }
+          if ((Get-AuthenticodeSignature -LiteralPath $msi).Status -ne 'Valid') { throw 'Dokan package signature invalid' }
+          $install = Start-Process -FilePath 'msiexec.exe' -WindowStyle Hidden -Wait -PassThru -ArgumentList "/i ""$msi"" /qn /norestart"
+          if ($install.ExitCode -notin @(0,3010)) { throw "Dokan setup failed ($($install.ExitCode))" }
+          python -B Scripts/dokan_headers.py
+          if ($LASTEXITCODE) { throw 'Header verification failed' }
+          $env:VINYL_TEST_DRIVER = '1'
+          cargo +stable test --manifest-path Integration/Cargo.toml --locked --release -- --nocapture
+          if ($LASTEXITCODE) { throw 'Driver integration test failed' }
+
   portable:
     runs-on: windows-2025
     timeout-minutes: 40
