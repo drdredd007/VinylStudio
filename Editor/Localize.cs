@@ -30,7 +30,6 @@ public sealed class LocExtension(string key) : MarkupExtension
         "Remove" => T("Удалить  ·  Del","Delete  ·  Del"),
         "Help" => T("Справка  ·  F1","Help  ·  F1"),
         "Fit" => T("Вписать модель  ·  F","Fit model  ·  F"),
-        "Navigation" => T("ЛКМ  ·  слой       ПКМ  ·  вращение       Колесо  ·  масштаб       СКМ  ·  сдвиг","Left  ·  move layer       Right  ·  orbit       Wheel  ·  zoom       Middle  ·  pan"),
         "BodyPaint" => T("Цвет кузова","Body paint"),
         "PreviewOnly" => T("Только для просмотра","Preview only"),
         "PaintPicker" => T("Палитра кузова","Body paint picker"),

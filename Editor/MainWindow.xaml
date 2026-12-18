@@ -97,13 +97,10 @@
         <StackPanel Orientation="Horizontal" x:Name="Views"/>
       </Border>
     </DockPanel>
-    <Grid Grid.Row="1" x:Name="Stage" Background="Transparent" SizeChanged="StageResize" ClipToBounds="True"
+    <Grid Grid.Row="1" x:Name="Stage" Focusable="True" FocusVisualStyle="{x:Null}" Background="Transparent" SizeChanged="StageResize" ClipToBounds="True"
       MouseDown="StageDown" MouseUp="StageUp" MouseMove="StageMove" MouseWheel="StageZoom" LostMouseCapture="StageLost">
        <Image x:Name="CarImage" Stretch="Fill" RenderOptions.BitmapScalingMode="HighQuality" IsHitTestVisible="False"/>
-       <StackPanel x:Name="HeadOverlay" VerticalAlignment="Top" Margin="22,22,18,0" IsHitTestVisible="False">
-          <TextBlock x:Name="CarHeading" FontWeight="Light" Foreground="#F1F4F7" FontSize="24"/>
-          <TextBlock x:Name="CarCode" FontFamily="Consolas" Foreground="#A4ADB3" FontSize="12" Margin="1,4,0,0"/>
-       </StackPanel>
+       <local:SelectionOverlay x:Name="Highlight" IsHitTestVisible="False"/>
        <StackPanel x:Name="ZoomOverlay" Orientation="Horizontal" HorizontalAlignment="Center" VerticalAlignment="Bottom" Margin="0,0,0,10">
          <Border Background="#BF161B1E" Padding="5,2" CornerRadius="7">
          <StackPanel Orientation="Horizontal">
@@ -115,9 +112,17 @@
          </StackPanel></Border>
        </StackPanel>
     </Grid>
+       <StackPanel Grid.Row="1" x:Name="HeadOverlay" VerticalAlignment="Top" Margin="22,22,18,0" IsHitTestVisible="False">
+          <TextBlock x:Name="CarHeading" FontWeight="Light" Foreground="#F1F4F7" FontSize="24"/>
+          <TextBlock x:Name="CarCode" FontFamily="Consolas" Foreground="#A4ADB3" FontSize="12" Margin="1,4,0,0"/>
+       </StackPanel>
+    <Border Grid.Row="1" Margin="15,28,0,0" Padding="4,3" HorizontalAlignment="Left" VerticalAlignment="Center"
+            Background="#EB15191C" BorderBrush="#41484D" BorderThickness="1" CornerRadius="10">
+       <StackPanel x:Name="ToolsPanel"/>
+    </Border>
     <Grid Grid.Row="2" Margin="17,0,17,15">
       <Grid.RowDefinitions><RowDefinition Height="Auto"/><RowDefinition Height="Auto"/></Grid.RowDefinitions>
-      <TextBlock x:Name="StageHints" Text="{local:Loc Navigation}" HorizontalAlignment="Center" Foreground="#AAB2B7" FontSize="12" Margin="0,6,0,13"/>
+      <TextBlock x:Name="StageHints" HorizontalAlignment="Center" Foreground="#AAB2B7" FontSize="12" Margin="0,6,0,13"/>
       <Border Grid.Row="1" Background="#DE191E21" BorderBrush="#394044" BorderThickness="1" CornerRadius="9" Padding="13,11">
         <Grid>
          <Grid.ColumnDefinitions><ColumnDefinition Width="*"/><ColumnDefinition Width="Auto"/></Grid.ColumnDefinitions>
@@ -134,7 +139,7 @@
       </Border>
     </Grid>
    </Grid>
-   <Border Grid.Column="2" Background="{StaticResource Panel}" BorderBrush="{StaticResource Line}" BorderThickness="1,1,0,0" Padding="14,15,12,10">
+   <Border x:Name="Inspector" Grid.Column="2" Background="{StaticResource Panel}" BorderBrush="{StaticResource Line}" BorderThickness="1,1,0,0" Padding="14,15,12,10">
     <Grid>
      <Grid.RowDefinitions><RowDefinition/><RowDefinition Height="Auto"/></Grid.RowDefinitions>
      <ScrollViewer VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled">
@@ -153,14 +158,20 @@
              <ComboBox x:Name="Face" SelectionChanged="ChangeTypeface"/>
           </DockPanel>
         </StackPanel>
-        <WrapPanel Margin="0,7,0,0" x:Name="FlipRow">
-           <CheckBox x:Name="Flip" Content="{local:Loc Flip}" Click="ToggleProperties" Margin="0,0,13,3"/>
-           <CheckBox x:Name="Readable" Content="{local:Loc Readable}" Click="ToggleProperties" Margin="0,0,0,3"/>
+        <WrapPanel Margin="0,6,0,0" x:Name="FlipRow">
+           <CheckBox x:Name="Flip" Content="{local:Loc Flip}" Click="ToggleProperties" Margin="0,0,13,0"/>
+           <CheckBox x:Name="Readable" Content="{local:Loc Readable}" Click="ToggleProperties"/>
         </WrapPanel>
         <Button x:Name="FitAtlas" Click="FitAtlasClick" Content="{local:Loc FitAtlas}" Margin="0,6,0,0"/>
         <Separator/>
-        <DockPanel Margin="1,0,0,8">
-           <Button DockPanel.Dock="Right" Click="CenterClick" Style="{StaticResource Ghost}" Content="{local:Loc Center}" Padding="4,0" MinHeight="19" FontSize="12" Foreground="{StaticResource Acid}"/>
+        <DockPanel Margin="1,0,0,4">
+           <Button DockPanel.Dock="Right" Click="CenterClick" Style="{StaticResource Ghost}" Padding="5,0" MinHeight="23" FontSize="12" Foreground="{StaticResource Acid}">
+             <StackPanel Orientation="Horizontal">
+               <Path Stroke="{StaticResource Acid}" StrokeThickness="1.25" VerticalAlignment="Center" Margin="0,0,6,0"
+                     Data="M2,6 A4,4 0 1 1 10,6 A4,4 0 1 1 2,6 M6,0 V4 M6,8 V12 M0,6 H4 M8,6 H12"/>
+               <TextBlock Text="{local:Loc Center}"/>
+             </StackPanel>
+           </Button>
            <TextBlock Text="{local:Loc Transform}" Style="{StaticResource Cap}"/>
         </DockPanel>
         <StackPanel x:Name="Sliders"/>

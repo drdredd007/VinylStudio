@@ -120,7 +120,19 @@ public static class Atlas
        var rgb=Vector4.Clamp(v/v.W,Vector4.Zero,Vector4.One)*255+new Vector4(.5f);
        return ((uint)Math.Clamp((int)(v.W*255+.5f),0,255)<<24)|((uint)rgb.X<<16)|((uint)rgb.Y<<8)|(uint)rgb.Z;
    }
-   public static uint[] Bake(Vehicle car,Artwork art,int n=Dimension,bool template=false)
+   internal static int Pick(Vehicle car,Artwork art,Vector2 uv)
+   {
+       if(uv.X<0||uv.X>=1||uv.Y<0||uv.Y>=1)return -1;
+       foreach(var f in car.Faces){
+           if(f.Kind!=1)continue;
+           var t=new Tri(car.Vertices[f.A].Uv*Dimension,car.Vertices[f.B].Uv*Dimension,car.Vertices[f.C].Uv*Dimension,Dimension,Dimension);
+           if(t.Right>=t.Left&&t.Bottom>=t.Top&&t.Inside(uv.X*Dimension,uv.Y*Dimension,out var u,out var v))
+               return art.Pick(car.Interpolate(f,u,v));
+       }
+       return -1;
+   }
+   public static uint[] Bake(Vehicle car,Artwork art,int n=Dimension,bool template=false)=>Bake(car,art,n,template,null);
+   internal static uint[] Bake(Vehicle car,Artwork art,int n,bool template,SelectionBuffer? coverage)
    {
        var pixels=new uint[n*n];var used=new byte[n*n];
        const int ss=2;
@@ -146,6 +158,7 @@ public static class Atlas
                     if(!t.Inside(x+.25f+.5f*(j%2),y+.25f+.5f*(j/2),out var u,out var v))continue;
                     used[k]|=(byte)bit;
                     var surf=car.Interpolate(f,u,v);
+                    coverage?.Sample(k,art,surf);
                     acc[k-start*n]+=template?new Vector4((surf.N+Vector3.One)*.39f+.1f*Vector3.One,1):art.Sample(surf);
                 }
              }

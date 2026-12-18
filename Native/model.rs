@@ -1,6 +1,9 @@
 //! Read the local vehicle at the selected catalogue entry. Geometry is streamed to
 //! the foreground editor and never stored in the user's project or mod.
-use crate::{Res, hex};
+use crate::{
+    Res, hex,
+    panels::{Panel, fills_gap, uv_area},
+};
 use or_io::{
     container::rpf::{Gta6Mount, GtaViKeys, open_at},
     gta6::headerless::*,
@@ -80,19 +83,8 @@ impl Cars {
                 let mut nt = 0usize;
                 if let Some(uv) = uv {
                     for &ids in &g.triangles {
-                        let [p, q, r] =
-                            ids.map(|i| uv.get(i as usize).copied().unwrap_or([-5.; 2]));
-                        if !p
-                            .iter()
-                            .chain(&q)
-                            .chain(&r)
-                            .all(|s| (-0.002..=1.002).contains(s))
-                        {
-                            continue;
-                        }
-                        let det =
-                            ((q[0] - p[0]) * (r[1] - p[1]) - (r[0] - p[0]) * (q[1] - p[1])).abs();
-                        if (1e-10..0.06).contains(&det) {
+                        let det = uv_area(uv, ids).abs();
+                        if det > 0. {
                             weight += det * 0.5;
                             nt += 1;
                         }
@@ -152,9 +144,41 @@ impl Cars {
         let mut vc = 0;
         let mut fc = 0;
         let mut valid_tris = 0;
+        let body = groups
+            .iter()
+            .filter_map(|&(_, g, positions, uv, area)| {
+                if g.shader as usize != main
+                    || area <= 0.00001
+                    || positions.len() != g.vertices.normals.len()
+                    || positions.len() > 300000
+                {
+                    return None;
+                }
+                Some(Panel {
+                    positions,
+                    uv: uv?,
+                    faces: &g.triangles,
+                })
+            })
+            .collect::<Vec<_>>();
         for (mi, g, positions, uv, area) in groups {
-            let paint = g.shader as usize == main && area > 0.00001;
+            if positions.len() != g.vertices.normals.len() || positions.len() > 300000 {
+                continue;
+            }
             let material = drawable.shaders[g.shader as usize].name_hash;
+            let paint = area > 0.00001
+                && material == 0x4aa38282
+                && (g.shader as usize == main
+                    || uv.is_some_and(|uv| {
+                        fills_gap(
+                            Panel {
+                                positions,
+                                uv,
+                                faces: &g.triangles,
+                            },
+                            body.iter().copied(),
+                        )
+                    }));
             let kind = if paint {
                 1
             } else if material == 0xfa9cc069 {
@@ -164,9 +188,6 @@ impl Cars {
             } else {
                 0
             };
-            if positions.len() != g.vertices.normals.len() || positions.len() > 300000 {
-                continue;
-            }
             if vc + positions.len() > 1200000 || fc + g.triangles.len() > 1800000 {
                 return Err("Vehicle too complex".into());
             }
@@ -178,19 +199,7 @@ impl Cars {
                 }
                 let mut tag = kind;
                 if paint {
-                    let [p, q, r] = idx.map(|i| {
-                        uv.and_then(|v| v.get(i as usize))
-                            .copied()
-                            .unwrap_or([-5.; 2])
-                    });
-                    let det = ((q[0] - p[0]) * (r[1] - p[1]) - (r[0] - p[0]) * (q[1] - p[1])).abs();
-                    if !(1e-10..0.06).contains(&det)
-                        || !p
-                            .iter()
-                            .chain(&q)
-                            .chain(&r)
-                            .all(|s| (-0.002..=1.002).contains(s))
-                    {
+                    if uv.is_none_or(|uv| uv_area(uv, idx) == 0.) {
                         tag = 3;
                     } else {
                         valid_tris += 1;

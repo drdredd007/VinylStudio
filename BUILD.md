@@ -49,4 +49,4 @@ git tag v1.2.3
 git push origin v1.2.3
 ```
 
-After the Windows build and tests pass, GitHub Actions publishes the self-contained ZIP, a SHA-256 checksum and generated release notes. A suffix such as `v1.2.3-rc.1` marks a prerelease. Branch pushes, pull requests and manual builds only produce Actions artifacts.
+Add optional notes in `Docs/releases/v1.2.3.md` before tagging. After the Windows build and tests pass, GitHub Actions publishes the self-contained ZIP and a SHA-256 checksum. If there is no matching notes file, GitHub generates release notes. A suffix such as `v1.2.3-rc.1` marks a prerelease. Branch pushes, pull requests and manual builds only produce Actions artifacts.

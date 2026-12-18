@@ -110,6 +110,11 @@ jobs:
             echo "::error::Expected a tag like v1.2.3 or v1.2.3-rc.1"
             exit 1
           }
+      - name: Read release notes from the tagged revision
+        uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5
+        with:
+          persist-credentials: false
+          sparse-checkout: Docs/releases
       - name: Download tested Windows package
         uses: actions/download-artifact@37930b1c2abaa49bbe596cd826c3c89aef350131 # v7
         with:
@@ -127,7 +132,12 @@ jobs:
           GH_REPO: ${{ github.repository }}
         run: |
           archive="VinylStudio-$TAG-windows-x64.zip"
-          options=(--verify-tag --generate-notes --title "Vinyl Studio $TAG")
+          options=(--verify-tag --title "Vinyl Studio $TAG")
+          if [[ -f "Docs/releases/$TAG.md" ]]; then
+            options+=(--notes-file "Docs/releases/$TAG.md")
+          else
+            options+=(--generate-notes)
+          fi
           if [[ "$TAG" == *-* ]]; then
             options+=(--prerelease)
           fi

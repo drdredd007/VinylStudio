@@ -15,14 +15,14 @@ public partial class MainWindow
 {
    public void EndOffline(){dirty=false;busy=false;}
    static void Expect(bool yes,string msg){if(!yes)throw new Exception(msg);}
-   static void Snap(FrameworkElement el,string p,int w,int h)
+   static void Snap(FrameworkElement el,string p,int w,int h,Point origin=default)
    {
        var b=new RenderTargetBitmap(w,h,96,96,PixelFormats.Pbgra32);
        el.UpdateLayout();
        var canvas=new DrawingVisual();
        using(var dc=canvas.RenderOpen()){
           dc.DrawRectangle(Brush("#1C2023"),null,new Rect(0,0,w,h));
-          dc.DrawRectangle(new VisualBrush(el){Stretch=Stretch.Fill,ViewboxUnits=BrushMappingMode.Absolute,Viewbox=new Rect(0,0,w,h)},null,new Rect(0,0,w,h));
+          dc.DrawRectangle(new VisualBrush(el){Stretch=Stretch.Fill,ViewboxUnits=BrushMappingMode.Absolute,Viewbox=new Rect(origin,new Size(w,h))},null,new Rect(0,0,w,h));
        }
        b.Render(canvas);
        var enc=new PngBitmapEncoder();enc.Frames.Add(BitmapFrame.Create(b));
@@ -142,7 +142,7 @@ public partial class MainWindow
        await Settle();
        InvokeClose("connection",T("Закрыть","Close"));Dialogs.IntegrationWindow(this,store.Location,link);Expect(error=="","Integration "+error);
        var real=link;
-       if(real.Build.EndsWith("-vinyl",StringComparison.Ordinal))Expect(real.Mode==LinkMode.BuiltIn,"Local reader recognition "+real.Mode);
+       if(real.Build.EndsWith("-vinyl",StringComparison.Ordinal))Expect(real.Ready,"Local reader recognition "+real.Mode);
        log("Selected runner "+real.Build+" · "+real.Mode);
        var stock=new LinkStatus(LinkMode.Available,"v0.7.7",T("В этой сборке загрузчик Vinyl Studio не подключён.","Vinyl Studio is not connected to this build."),false,true,true);
        ApplyIntegration(stock);RefreshCards();
@@ -183,6 +183,8 @@ public partial class MainWindow
        Log("cars="+store.Cars.Count+" slots="+store.Cars.Sum(c=>c.Slots.Count));
        await Shot(root,"editor");
        Expect(vehicle!=null,"No car");
+       if(mode=="models"){await ModelChecks(root,Log);dirty=false;Log("PASS");return;}
+       if(mode=="tools"){await ToolChecks(root,Log);dirty=false;Log("PASS");return;}
        var mesh=vehicle!;
        var ink=new Artwork(doc,mesh,sprites);
        var fresh=await Task.Run(()=>Atlas.Png(mesh,ink));

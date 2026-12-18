@@ -2,6 +2,7 @@ mod card;
 mod labels;
 mod model;
 mod pack;
+mod panels;
 mod texture;
 mod vf;
 use serde_json::Value;

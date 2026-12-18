@@ -22,7 +22,7 @@ public partial class MainWindow:Window
     static readonly string[] Swatches=["#FAFAF2","#BDC3C7","#686E78","#171B20","#183642","#176A66","#416746","#A69A7A","#E84030","#F47322","#FFD33D","#D3FA63","#39D6C1","#4C98FE","#A382FF","#FE81AC"];
     static readonly string[] Paints=["#E7E8DE","#A7ACB2","#30343C","#BE342D","#18574C","#4C6598","#F1AE33"];
     readonly (string title,string key,double min,double max)[] Params=[
-       (T("По X","X"),"X",0,100),(T("По Y","Y"),"Y",0,100),(T("Ширина","Width"),"Width",.1,160),(T("Высота","Height"),"Height",.1,180),(T("Угол, °","Angle, °"),"Angle",-180,180),(T("Альфа, %","Opacity, %"),"Opacity",0,100)];
+       (T("По X","X"),"X",0,100),(T("По Y","Y"),"Y",0,100),(T("Ширина","Width"),"Width",.1,160),(T("Высота","Height"),"Height",.1,180),(T("Угол","Angle"),"Angle",-180,180),(T("Альфа","Opacity"),"Opacity",0,100)];
     readonly List<(Slider bar,TextBox field)> fields=[];
     readonly Dictionary<string,Button> viewButtons=[];
     static SolidColorBrush Brush(string color)=>new(Design.Parse(color));
@@ -31,6 +31,7 @@ public partial class MainWindow:Window
     {
        this.store=store;integration=new Integration(store.Location);InitializeComponent();
        Header.SizeChanged+=(_,_)=>BrandLabel.Visibility=Header.ActualWidth<1240?Visibility.Collapsed:Visibility.Visible;
+       CreateTools();
        RefreshIntegration();
        Activated+=(_,_)=>{if(!busy){RefreshIntegration();if(vehicle!=null)RefreshCards();}};
        Style=(Style)FindResource(typeof(Window));
@@ -75,11 +76,14 @@ public partial class MainWindow:Window
     void ParamRow(string label,string name,double min,double max)
     {
        int index=fields.Count;
-       var g=new Grid{Margin=new Thickness(0,1,0,1)};
-       foreach(var w in new GridLength[]{new(73),new(1,GridUnitType.Star),new(57)})g.ColumnDefinitions.Add(new ColumnDefinition{Width=w});
-       g.Children.Add(new TextBlock{Text=label,FontSize=12,Foreground=Brush("#C8CDD2")});
-       var slider=new Slider{Minimum=min,Maximum=max,TickFrequency=.1,IsSnapToTickEnabled=true,IsMoveToPointEnabled=true,VerticalAlignment=VerticalAlignment.Center,Margin=new Thickness(0,0,7,0)};
-       var field=new TextBox{FontFamily=new FontFamily("Consolas"),FontSize=12,MaxLength=7,MinHeight=26,TextAlignment=TextAlignment.Center,Padding=new Thickness(3,3,3,3),ToolTip=label+" • "+(name=="Angle"?T("градусы","degrees"):"%")};
+       var g=new Grid{Height=30};
+       foreach(var w in new GridLength[]{new(53),new(1,GridUnitType.Star),new(66)})g.ColumnDefinitions.Add(new ColumnDefinition{Width=w});
+       g.Children.Add(new TextBlock{Text=label,FontSize=12,Foreground=Brush("#D2D8DC")});
+       var slider=new Slider{Style=StyleOf("LayerSlider"),Minimum=min,Maximum=max,TickFrequency=.1,IsSnapToTickEnabled=true,IsMoveToPointEnabled=true};
+       var unit=name=="Angle"?"°":"%";
+       var field=new TextBox{Style=StyleOf("LayerValue"),MaxLength=7,Tag=unit,ToolTip=label+" • "+(name=="Angle"?T("градусы","degrees"):unit)};
+       System.Windows.Automation.AutomationProperties.SetName(slider,label);
+       System.Windows.Automation.AutomationProperties.SetName(field,label+" "+unit);
        field.GotKeyboardFocus+=(_,_)=>field.SelectAll();
        slider.ValueChanged+=(_,_)=>{if(!syncing&&Current!=null)SetParam(index,slider.Value);};
        slider.PreviewMouseLeftButtonDown+=(_,_)=>EndGroup();
@@ -116,7 +120,7 @@ public partial class MainWindow:Window
           case 3:if(Constrain.IsChecked==true)d.Width=Math.Clamp(d.Width*v/d.Height,.1,500);d.Height=v;break;
           case 4:d.Angle=v;break;case 5:d.Opacity=v;break;
         }
-        SyncFields();if(index==5)RefreshLayers();
+        SyncFields();if(index==5){RefreshLayers();UpdateToolHints();}
         RequestDraw();
     }
     public async Task Start(string? project)
@@ -159,6 +163,7 @@ public partial class MainWindow:Window
     {
         bool guard=syncing;syncing=true;
         var d=Current;LayerActions.IsEnabled=d!=null;
+        UpdateToolHints();
         NoSelection.Visibility=d==null?Visibility.Visible:Visibility.Collapsed;
         Props.Visibility=d==null?Visibility.Collapsed:Visibility.Visible;
         if(d!=null){
@@ -213,10 +218,10 @@ public partial class MainWindow:Window
        MessageBox.Show(this,e.GetBaseException().Message,"Vinyl Studio",MessageBoxButton.OK,MessageBoxImage.Warning);
     }
     void EndGroup(){editName="";editTime=0;}
-    void Remember(string group="")
+    void Remember(string group="",Design? before=null)
     {
        if(group==""||group!=editName||Environment.TickCount64-editTime>850){
-          past.Add(new(doc.Copy(),selected));
+          past.Add(new(before??doc.Copy(),selected));
           if(past.Count>45)past.RemoveAt(0);
        }
        future.Clear();editName=group;editTime=Environment.TickCount64;dirty=true;SyncActions();
@@ -234,6 +239,7 @@ public partial class MainWindow:Window
     {
         if(syncing)return;
         selected=LayerList.SelectedItem is Decal d?doc.Layers.IndexOf(d):-1;EndGroup();RefreshProperties();
+        if(tool!=EditTool.Pointer)RequestDraw();
     }
     void CardChanged(object sender,SelectionChangedEventArgs e)
     {

@@ -17,7 +17,9 @@ Vinyl Studio is a Windows x64 livery editor for a compatible local game installa
 
 - Pick a vehicle or search by its model code. Use the built-in **Apex 73** sample, or press **Ctrl+N** for a blank design.
 - Stack text, images, stripes and shapes. Drag a PNG or JPEG onto the editor. Choose a surface, position, opacity, rotation and colour. Use the UV view for custom atlases.
-- Drag a selected layer with the left mouse button. Orbit with the right button, zoom with the wheel and pan with the middle button. **F** frames the car. **F1** includes template export.
+- Choose a tool beside the car or press its key. **Q** hides the selection frame and highlight. Click the body to pick the top visible layer under the pointer without changing it.
+- Left-drag to move (**W**), rotate (**R**) or scale proportionally (**T**). Hold Shift while rotating to snap to 15° increments. Esc cancels a drag. The green overlay appears only in the editor.
+- Orbit with the right button, zoom with the wheel and pan with the middle button. The 3D view uses perspective and holds its framing as you rotate. Press **F** to fit the current angle. Use the orthographic side, top, front and rear views for alignment. **F1** includes template export. The UV view supports dragging, rotating and scaling UV layers.
 - **Ctrl+S** saves a project, **Ctrl+Shift+S** makes an independent copy and **Ctrl+E** exports a transparent PNG. The project embeds your image layers. It never includes a vehicle mesh.
 - Previews approximate wheels, lighting and glass. Additional tuning parts can differ. The catalogue currently references 147 vehicles from a specific resource layout.
 

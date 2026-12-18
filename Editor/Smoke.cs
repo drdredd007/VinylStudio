@@ -7,6 +7,45 @@ internal static class Smoke
     {
         static void Check(bool ok,string note){if(!ok)throw new InvalidOperationException(note);}
         if(Environment.GetEnvironmentVariable("VINYL_TEST_DRIVER")=="1")Check(Integration.DriverAvailable(),"Editor cannot detect the installed Dokan driver");
+        var layer=new Decal{Width=12,Height=6};
+        new LayerDrag(EditTool.Move,layer.Copy(),new(),new(),1).Apply(layer,new(),new(.25f,-.5f),false);
+        Check(layer.X==75&&layer.Y==0,"Move in projected coordinates");
+        new LayerDrag(EditTool.Rotate,layer.Copy(),new(0,-40),new(),-1).Apply(layer,new(40,0),new(),true);
+        Check(layer.Angle==-90,"Mirror rotation");
+        var scale=new LayerDrag(EditTool.Scale,layer.Copy(),new(40,0),new(),1);
+        scale.Apply(layer,new(60,0),new(),false);
+        Check(layer.Width==18&&layer.Height==9,"Uniform scale");
+        scale.Apply(layer,new(4000,0),new(),false);
+        Check(layer.Width==500&&layer.Height==250,"Scale bounds");
+        Console.WriteLine("Layer move, mirror rotation and proportional scale passed.");
+        Projection Lens(Camera view)=>new(view,new(-1,-2,0),new(2,4,1.4f),0,
+            [new(new(-1,-2,0),Vector3.UnitZ,default),new(new(1,2,1.4f),Vector3.UnitZ,default)],930,602,48);
+        var orbit=new Camera(46,-13,1.1f,.1f,-.05f);
+        var lens=Lens(orbit);
+        for(int i=0;i<36;i++){
+            var rotated=Lens(orbit.Orbit(i*10/.46f,i*4));
+            Check(rotated.Scale==lens.Scale&&rotated.InverseDistance==lens.InverseDistance&&
+                rotated.Pivot==lens.Pivot&&rotated.Project(rotated.Target,out _)==lens.Pivot,"Orbit changed framing");
+        }
+        float Span(Projection lens,float distance){
+            var p=lens.Target+lens.Eye*distance;
+            return Vector2.Distance(lens.Project(p,out _),lens.Project(p+lens.Up,out _));
+        }
+        Check(Span(lens,1)>Span(lens,0)&&Span(lens,0)>Span(lens,-1),"Reversed perspective");
+        var flat=Lens(Camera.Flat(0,0));
+        Check(Math.Abs(Span(flat,1)-Span(flat,-1))<.001f,"Orthographic view distortion");
+        var a=new Vector3(.9f,-1,0);var b=new Vector3(.9f,1,.25f);var c=new Vector3(.9f,.4f,1.15f);
+        var triangle=new Tri(lens.Project(a,out float za),lens.Project(b,out float zb),
+            lens.Project(c,out float zc),930,602);
+        var sample=lens.Project(.2f*a+.3f*b+.5f*c,out var expectedDepth);
+        Check(triangle.Inside(sample.X,sample.Y,out var u,out var v),"Projected decal missed");
+        float z=za+u*(zb-za)+v*(zc-za);
+        var weights=lens.Weights(u,v,z,zb,zc);
+        Check(Math.Abs(z-expectedDepth)<.0001f&&Vector2.Distance(weights,new(.3f,.5f))<.0001f,"Perspective UV mismatch");
+        var diff=lens.Project(b,out _)-lens.Project(a,out _);
+        var basis=lens.Basis(Vector3.UnitY,Vector3.UnitZ,a,diff);
+        Check(Vector2.Distance((2*basis.a+.25f*basis.b)*lens.Scale,diff)<.001f,"Projected drag drift");
+        Console.WriteLine("Fixed orbit, depth, perspective-correct UVs, drag and orthographic presets passed.");
         string sandbox=Path.Combine(root,"Test folder — каталог");
         string game=Path.Combine(sandbox,"Game");
         string host=Path.Combine(sandbox,"Vodka");

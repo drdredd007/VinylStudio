@@ -11,7 +11,7 @@
     <ApplicationIcon Condition="Exists('VinylStudio.ico')">VinylStudio.ico</ApplicationIcon>
     <Product>Vinyl Studio</Product>
     <Description>Customizable livery editor for Windows</Description>
-    <Version>1.2.0</Version>
+    <Version>1.2.1</Version>
     <DebugType>none</DebugType>
     <Deterministic>true</Deterministic>
     <NuGetAudit>false</NuGetAudit>

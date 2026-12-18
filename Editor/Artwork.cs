@@ -78,13 +78,39 @@ public readonly record struct Surface(Vector3 P, Vector3 N, Vector2 Uv);
 public sealed class Artwork
 {
     readonly Ink[] layers;
+    readonly Ink? selected;
+    internal bool HasSelection=>selected!=null;
     readonly Vector3 origin,invSize;
     public Vector3 Base { get; }
     public static Vector3 Rgb(string value){var c=Design.Parse(value);return new Vector3(c.R,c.G,c.B)/255f;}
-    public Artwork(Design doc,Vehicle mesh,SpriteCache cache)
+    public Artwork(Design doc,Vehicle mesh,SpriteCache cache,int selection=-1)
     {
         origin=mesh.Min;invSize=Vector3.One/mesh.Size;Base=Rgb(doc.Base);
-        layers=doc.Layers.Where(x=>x.Visible&&x.Opacity>0).Select(d=>new Ink(d,mesh.Aspect(d.Plane),cache.For(d,doc))).ToArray();
+        var visible=new List<Ink>(doc.Layers.Count);
+        for(int i=0;i<doc.Layers.Count;i++){
+            var d=doc.Layers[i];
+            if(!d.Visible||d.Opacity<=0)continue;
+            var ink=new Ink(d,mesh.Aspect(d.Plane),cache.For(d,doc),i);
+            visible.Add(ink);
+            if(i==selection)selected=ink;
+        }
+        layers=visible.ToArray();
+    }
+    // Editing uses the same projection, face tests and image alpha as the paint.
+    // Sample the selected layer on its own so overlaps do not hide the selection.
+    internal byte Coverage(in Surface surf,out bool left)
+    {
+        var p=(surf.P-origin)*invSize;
+        left=p.X<.5f;
+        float a=selected?.Sample(p,surf.N,surf.Uv).W??0;
+        return (byte)Math.Clamp(a*255+.5f,0,255);
+    }
+    internal int Pick(in Surface surf)
+    {
+        var p=(surf.P-origin)*invSize;
+        for(int i=layers.Length-1;i>=0;i--)
+            if(layers[i].Sample(p,surf.N,surf.Uv).W>.005f)return layers[i].Index;
+        return -1;
     }
     public Vector4 Sample(in Surface surf)
     {
@@ -105,9 +131,10 @@ public sealed class Artwork
         readonly float x,y,asp,w,h,cos,sin,alpha;
         readonly bool flip,readable;
         readonly Vector4 rgb;
-        public Ink(Decal d,float aspect,Sprite? s)
+        public readonly int Index;
+        public Ink(Decal d,float aspect,Sprite? s,int index)
         {
-           kind=d.Shape;plane=d.Plane;asp=aspect;
+           Index=index;kind=d.Shape;plane=d.Plane;asp=aspect;
            x=(float)d.X/100;y=(float)d.Y/100;
            w=100f/((float)d.Width*aspect);h=100f/(float)d.Height;
            (sin,cos)=MathF.SinCos((float)d.Angle*MathF.PI/180);

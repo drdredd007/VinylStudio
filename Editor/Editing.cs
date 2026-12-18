@@ -68,7 +68,7 @@ public partial class MainWindow
     void VisibleClick(object sender,RoutedEventArgs e)
     {
        if(sender is not Button {DataContext:Decal d})return;
-       Remember();d.Visible=!d.Visible;RefreshLayers();RequestDraw();
+       Remember();d.Visible=!d.Visible;RefreshLayers();UpdateToolHints();RequestDraw();
     }
     void MoveLayer(int delta)
     {
@@ -142,17 +142,18 @@ public partial class MainWindow
     int renderTicket;
     MouseButton? drag;
     Point previous;
-    bool moved;
+    const int ToolInset=48;
     bool atlasView;
     void SetView(string name)
     {
         orientation=name;atlasView=name=="UV";
+        Stage.Margin=new Thickness(atlasView?ToolInset:0,0,0,0);
         HeadOverlay.Visibility=atlasView||name=="Top"?Visibility.Collapsed:Visibility.Visible;
         ZoomOverlay.Visibility=atlasView||name=="Top"?Visibility.Collapsed:Visibility.Visible;
-        StageHints.Text=atlasView?T("Развёртка  ·  2048 × 2048       Ctrl+E  ·  прозрачный PNG       F1  ·  шаблон","UV atlas  ·  2048 × 2048       Ctrl+E  ·  transparent PNG       F1  ·  template"):T("ЛКМ  ·  слой       ПКМ  ·  вращение       Колесо  ·  масштаб       СКМ  ·  сдвиг","Left  ·  move layer       Right  ·  orbit       Wheel  ·  zoom       Middle  ·  pan");
+        UpdateToolHints();
         camera=name switch{
-           "Left"=>new(180,0,1),"Right"=>new(0,0,1),"Top"=>new(-90,90,1),
-           "Front"=>new(90,0,1),"Rear"=>new(-90,0,1),_=>new(26,15,1)
+           "Left"=>Camera.Flat(180,0),"Right"=>Camera.Flat(0,0),"Top"=>Camera.Flat(-90,90),
+           "Front"=>Camera.Flat(90,0),"Rear"=>Camera.Flat(-90,0),_=>new(26,15,1)
         };
         HighlightView();RequestDraw();
     }
@@ -183,30 +184,38 @@ public partial class MainWindow
               double scale=preview?.86:1.75;
               scale=Math.Min(scale,1950/Math.Max(Stage.ActualWidth,Stage.ActualHeight));
               int w=(int)Math.Max(2,Math.Round(Stage.ActualWidth*scale)),h=(int)Math.Max(2,Math.Round(Stage.ActualHeight*scale));
-              var mesh=vehicle;var view=camera;var art=new Artwork(doc,mesh,sprites);
-              BitmapSource bmp;bool atlas=atlasView;
-              if(atlas){
-                 int size=preview?384:896;
-                 bmp=await Task.Run(()=>{
-                    var px=Atlas.Bake(mesh,art,size);
-                    var template=Atlas.Bake(mesh,art,size,true);
-                    for(int i=0;i<px.Length;i++){
-                       if((px[i]>>24)>0)continue;
-                       px[i]=template[i]==0?0u:0x705D7285u;
-                    }
-                    var result=BitmapSource.Create(size,size,96,96,PixelFormats.Bgra32,null,px,size*4);
-                    result.Freeze();return result;
-                 });
-              }else{
-                  var before=scene;
+              var mesh=vehicle;var view=camera;var mode=tool;var layer=Current;
+              var art=new Artwork(doc,mesh,sprites,mode==EditTool.Pointer?-1:selected);
+              bool atlas=atlasView;
+              var plane=layer?.Plane??Plane.Sides;double angle=layer?.Angle??0;
+              var before=scene;
+              int size=preview?384:896;
+              var frame=await Task.Run(()=>{
+                  if(atlas){
+                     var alpha=art.HasSelection?new SelectionBuffer(size,size,plane==Plane.Sides):null;
+                     var px=Atlas.Bake(mesh,art,size,false,alpha);
+                     var template=Atlas.Bake(mesh,art,size,true);
+                     for(int i=0;i<px.Length;i++){
+                        if((px[i]>>24)>0)continue;
+                        px[i]=template[i]==0?0u:0x705D7285u;
+                     }
+                     var result=BitmapSource.Create(size,size,96,96,PixelFormats.Bgra32,null,px,size*4);
+                     result.Freeze();
+                     var radians=plane==Plane.Atlas?(float)angle*MathF.PI/180:0;
+                     var axis=new Vector2(MathF.Cos(radians),MathF.Sin(radians));
+                     return (image:result,masks:alpha?.Build(axis)??Array.Empty<LayerMask>());
+                  }
                   if(before==null||before.View!=view||before.Width!=w||before.Height!=h)
-                      before=await Task.Run(()=>new Scene(mesh,w,h,view));
-                  if(mesh!=vehicle)continue;
-                  scene=before;
-                  bmp=await Task.Run(()=>before.Draw(art));
-              }
-              if(mesh==vehicle&&atlas==atlasView&&(current==renderTicket||preview||drag!=null)){
-                 CarImage.Stretch=atlas?Stretch.Uniform:Stretch.Fill;CarImage.Source=bmp;
+                      before=new Scene(mesh,w,h,view,(float)(ToolInset*scale));
+                  var coverage=art.HasSelection?new SelectionBuffer(w,h,plane==Plane.Sides):null;
+                  var bitmap=before.Draw(art,coverage);
+                  return (image:bitmap,masks:coverage?.Build(Vector2.UnitX,p=>before.Direction(plane,angle,before.Anchor(p)).axis)??Array.Empty<LayerMask>());
+              });
+              if(mesh==vehicle&&atlas==atlasView&&mode==tool&&ReferenceEquals(layer,Current)&&
+                 (current==renderTicket||preview||drag!=null)){
+                 scene=before;framedLayer=layer;
+                 CarImage.Stretch=atlas?Stretch.Uniform:Stretch.Fill;CarImage.Source=frame.image;
+                 Highlight.Show(frame.masks,atlas,atlas&&plane!=Plane.Atlas&&mode!=EditTool.Pointer?EditTool.Move:mode);
               }
               if(pending)await Dispatcher.Yield(DispatcherPriority.Background);
            }
@@ -216,11 +225,16 @@ public partial class MainWindow
     void StageDown(object sender,MouseButtonEventArgs e)
     {
        if(busy||drag!=null||vehicle==null)return;
-       if(e.ChangedButton==MouseButton.Left&&Current==null)return;
        if(e.ChangedButton is not (MouseButton.Left or MouseButton.Right or MouseButton.Middle))return;
        if(atlasView&&e.ChangedButton!=MouseButton.Left)return;
-       Keyboard.ClearFocus();moved=false;drag=e.ChangedButton;previous=e.GetPosition(Stage);
-       Stage.CaptureMouse();Stage.Cursor=drag==MouseButton.Left?Cursors.SizeAll:Cursors.Hand;e.Handled=true;
+       Stage.Focus();previous=e.GetPosition(Stage);e.Handled=true;
+       if(e.ChangedButton==MouseButton.Left){
+           if(tool==EditTool.Pointer){PickLayer(previous);return;}
+           if(!BeginLayerDrag(previous))return;
+       }
+       if(!Stage.CaptureMouse()){EndLayerDrag();return;}
+       drag=e.ChangedButton;
+       if(drag!=MouseButton.Left)Stage.Cursor=Cursors.Hand;
     }
     void StageMove(object sender,MouseEventArgs e)
     {
@@ -230,26 +244,21 @@ public partial class MainWindow
        if(dx==0&&dy==0)return;
        previous=now;
        if(drag==MouseButton.Right){
-          camera=camera with{Yaw=camera.Yaw-dx*.46f,Pitch=Math.Clamp(camera.Pitch+dy*.43f,-16,90)};
+          camera=camera.Orbit(dx,dy);
           orientation="3D";HeadOverlay.Visibility=ZoomOverlay.Visibility=Visibility.Visible;HighlightView();
        }else if(drag==MouseButton.Middle){
           camera=camera with{PanX=camera.PanX+dx/(float)Stage.ActualWidth,PanY=camera.PanY+dy/(float)Stage.ActualHeight};
-       }else if(Current is Decal d){
-          if(atlasView&&d.Plane!=Plane.Atlas){Tell(T("На развёртке можно двигать только слои UV.","Only UV layers can be moved in the atlas view."));return;}
-          if(!moved)Remember();moved=true;
-          Vector2 delta;
-          if(atlasView){
-
-             delta=new Vector2(dx,dy)/(float)Math.Min(Stage.ActualWidth,Stage.ActualHeight);
-          }else if(scene!=null)delta=scene.Move(d.Plane,vehicle,dx*scene.Width/(float)Stage.ActualWidth,dy*scene.Height/(float)Stage.ActualHeight);
-          else return;
-          d.X=Math.Clamp(d.X+100*delta.X,-200,300);d.Y=Math.Clamp(d.Y+100*delta.Y,-200,300);
-          SyncFields();
+       }else{
+          DragLayer(now,Keyboard.Modifiers.HasFlag(ModifierKeys.Shift));return;
        }
        RequestDraw(true);
     }
     void StageUp(object sender,MouseButtonEventArgs e){if(drag==e.ChangedButton)Stage.ReleaseMouseCapture();}
-    void StageLost(object sender,MouseEventArgs e){drag=null;Stage.Cursor=Cursors.Arrow;EndGroup();RequestDraw();}
+    void StageLost(object sender,MouseEventArgs e)
+    {
+       if(drag==null||e.OriginalSource!=Stage)return;
+       drag=null;EndLayerDrag();UpdateToolHints();EndGroup();RequestDraw();
+    }
     void Zoom(float step)
     {
        if(atlasView)return;
@@ -257,6 +266,6 @@ public partial class MainWindow
     }
     void ZoomIn(object sender,RoutedEventArgs e)=>Zoom(1.15f);
     void ZoomOut(object sender,RoutedEventArgs e)=>Zoom(1/1.15f);
-    void FrameClick(object? sender,RoutedEventArgs e){camera=camera with{Zoom=1,PanX=0,PanY=0};HighlightView();RequestDraw();}
-    void StageZoom(object sender,MouseWheelEventArgs e){Zoom(MathF.Pow(1.12f,e.Delta/120f));e.Handled=true;}
+    void FrameClick(object? sender,RoutedEventArgs e){camera=camera.Frame();HighlightView();RequestDraw();}
+    void StageZoom(object sender,MouseWheelEventArgs e){if(gesture!=null){e.Handled=true;return;}Zoom(MathF.Pow(1.12f,e.Delta/120f));e.Handled=true;}
 }

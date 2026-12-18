@@ -18,7 +18,7 @@ public partial class MainWindow
            next.ModelCount.Text=ready.Cars.Count.ToString(CultureInfo.InvariantCulture);
            // Keep the live design, including unsaved edits, across a change of folder or language.
            await next.LoadDesign(doc.Copy(),path!=null&&ready.CanSave(path)?path:null,dirty);
-           next.selected=selected; next.past.AddRange(past); next.future.AddRange(future);
+           next.selected=selected; next.ChooseTool(tool); next.past.AddRange(past); next.future.AddRange(future);
            next.Refresh();
            next.WindowState=WindowState;
            next.Show();Application.Current.MainWindow=next;
@@ -169,7 +169,12 @@ public partial class MainWindow
    {
        if(busy)return;
        bool ctrl=Keyboard.Modifiers.HasFlag(ModifierKeys.Control),shift=Keyboard.Modifiers.HasFlag(ModifierKeys.Shift);
-       bool typing=Keyboard.FocusedElement is TextBox;
+       bool typing=e.OriginalSource is TextBox || Keyboard.FocusedElement is TextBox;
+       if(!typing&&(Keyboard.Modifiers==ModifierKeys.None||e.Key==Key.Escape)&&
+          Keyboard.FocusedElement is not ComboBox { IsDropDownOpen:true }&&ToolShortcut(e.Key)){
+          Stage.Focus();e.Handled=true;return;
+       }
+       if(drag!=null)return;
        if(typing&&e.Key is Key.Return or Key.Escape){
           if(e.Key==Key.Escape){RefreshProperties();BaseColor.Text=doc.Base;}
           LayerList.Focus();e.Handled=true;return;
@@ -189,7 +194,7 @@ public partial class MainWindow
              case Key.F:FrameClick(null,e);break;
              case Key.F1:HelpClick(null,e);break;
              case Key.Left:case Key.Right:case Key.Down:case Key.Up:
-                if(Current==null)return;
+                if(Current==null||tool==EditTool.Pointer)return;
                 var d=Current;double step=shift?1:.1;
                 switch(e.Key){
                    case Key.Left:SetParam(0,d.X-step);break;case Key.Right:SetParam(0,d.X+step);break;
