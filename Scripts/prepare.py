@@ -84,7 +84,7 @@ def prepare(src: Path):
             lines.append(f"{k} = {toml(dep)}")
     write(reader / "Cargo.toml", ("\n".join(lines)+"\n").encode())
     write(copy / "Cargo.toml", cfg.replace("[dependencies]", '[dependencies]\nblake3 = "1"').encode())
-    # Two read-only accessors expose the verified plans. The application stores
+    # Expose read-only plans and the in-memory PSO checksum. The application stores
     # their changes as overlays, without calling a writer on an installed file.
     for name in INDEX.read_text("utf-8").splitlines():
         relative = name.split("  ", 1)[1]
@@ -98,7 +98,14 @@ def prepare(src: Path):
             anchor = "    // A stream fills "
             if text.count(anchor) != 1:
                 raise ValueError("Unexpected compression API")
-            text = text.replace(anchor, """    if content.len() > (8 << 20) {
+            text = text.replace(anchor, """    if content.len() > (1 << 20) {
+        // Most tables with padding fit at a regular compression level.
+        // Tight rows fall through to the cached exact-length encoder.
+        if let Some(stream) = deflate(content, 9, zlib) {
+            if let Some(exact) = fill(&stream, zlib, len) {
+                return Ok((exact, stream.len(), false));
+            }
+        }
         if let Some(stream) = parts::cached_stream(content, zlib) {
             if let Some(exact) = fill(&stream, zlib, len) {
                 return Ok((exact, stream.len(), true));
@@ -113,6 +120,14 @@ impl PatchPlan {
 #[path = "vinyl_parts.rs"] mod parts;
 """).encode()
             write(dest.with_name("vinyl_parts.rs"), (ROOT / "Native/parts.rs").read_bytes())
+        elif path == crate / "src/meta/binary/pso/mod.rs":
+            body += b"""
+/// Refresh a supported frame on an in-memory copy, and verify it.
+pub fn vinyl_checksum(data: &mut [u8]) -> Option<u32> {
+    chks::write_checksum(data);
+    chks::checksum(data)
+}
+"""
         elif path == crate / "src/gta6/ttpf/write/mod.rs":
             body += b"""
 impl TexturePack {

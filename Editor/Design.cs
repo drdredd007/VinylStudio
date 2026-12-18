@@ -18,6 +18,8 @@ public sealed class Car
 }
 public sealed class Slot
 {
+    internal const string Separate="new";
+    [JsonIgnore] public bool IsNew=>Mid==Separate;
     public string Mid {get;set;}="";
     public string Style {get;set;}="";
     public string Name {get;set;}="";

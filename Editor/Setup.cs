@@ -12,6 +12,9 @@ public static class Ui
 
 public sealed record Installation(string Game,string Vodka,string Language)
 {
+    internal bool Companion=>Vodka.Length>0&&string.Equals(Path.GetFileName(Vodka),"CometCore",StringComparison.OrdinalIgnoreCase)
+        &&File.Exists(Path.Combine(Path.GetDirectoryName(Vodka)??Vodka,"vodka.exe"));
+    internal string ModRoot=>Path.Combine(Companion?Path.GetDirectoryName(Vodka)!:Vodka,"mods");
     internal static readonly string[] Required = [
         "levels.rpf", "packs.rpf", "data.rpf", "game_scarlett_master.exe",
         @"data\ttdb\vehicles\ttdb_vehicles_loose_1_1.ttpf"

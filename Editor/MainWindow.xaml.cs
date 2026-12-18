@@ -181,13 +181,18 @@ public partial class MainWindow:Window
        Card.ItemsSource=options;Card.SelectedItem=options.FirstOrDefault(c=>c.Mid==doc.Mid);
        bool exists=library.Works.Any(q=>q.Id==doc.Id);
        Counter.Text=library.Works.Count.ToString();
-       if(Card.SelectedItem is Slot s)Card.ToolTip=s.Group+"  /  "+s.Name+"    ·    "+s.Mid;
+       if(Card.SelectedItem is Slot s)Card.ToolTip=s.IsNew?
+           T("Собственное название. Штатные рисунки останутся в мастерской.","Your title will appear alongside the stock liveries."):
+           s.Group+"  /  "+s.Name+"    ·    "+s.Mid;
+       bool separate=Card.SelectedItem is Slot {IsNew:true};
+       bool needsV2=!link.Expanded&&(separate||library.Works.Any(q=>q.Token!=null&&q.Id!=doc.Id));
        PublishLabel.Text=exists?T("Обновить мод","Update mod"):T("Добавить в игру","Add to game");
-       PublishButton.IsEnabled=link.Ready&&store.CanPublish&&Card.SelectedItem!=null&&(exists||library.Works.Count<16);
+       PublishButton.IsEnabled=link.Ready&&!needsV2&&store.CanPublish&&Card.SelectedItem!=null&&(exists||library.Works.Count<16);
        CardInfo.Text=!store.CanPublish?T("Чтобы собрать мод, выбери папку Vodka в настройках.","Select a Vodka folder in Settings to publish a mod."):
-           !link.Ready?link.Info:
+           !link.Ready||needsV2?link.Info:
            Card.SelectedItem==null?T("Все карточки модели заняты.","All cards for this model are taken."):
            (library.Works.Count>=16&&!exists)?T("Установлено 16 работ. Освободи одно место в «Мои моды».","16 designs installed. Free up a slot in My mods."):
+           separate?T("Изменяемые окраски. Новый пункт с именем проекта, без замены штатного рисунка.","Customizable Liveries. A new entry with your project name. Stock designs are kept."):
            T("Изменяемые окраски. Для этой карточки заменится штатный рисунок.","Customizable Liveries. This replaces the original artwork on the selected card.");
        syncing=guard;
     }

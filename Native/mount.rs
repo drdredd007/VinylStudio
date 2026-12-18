@@ -30,7 +30,12 @@ fn bind_studio(game: &Path, studio: &Path, sam: Option<&Path>) -> io::Result<boo
         .take(1024)
         .read_to_string(&mut receipt)?;
     let lines: Vec<_> = receipt.lines().collect();
-    if lines.len() != 8 || lines[0] != "VINYL1" || lines[1] != id {
+    let expanded = match (lines.first().copied(), lines.len()) {
+        (Some("VINYL1"), 8) => false,
+        (Some("VINYL2"), 10) => true,
+        _ => return Err(io::Error::other("Incomplete VinylStudio generation")),
+    };
+    if lines[1] != id {
         return Err(io::Error::other("Incomplete VinylStudio generation"));
     }
     checked_part(&set, 2, lines[3])?;
@@ -55,10 +60,18 @@ fn bind_studio(game: &Path, studio: &Path, sam: Option<&Path>) -> io::Result<boo
             },
         )
     };
+    let mut files = vec![shop, wing, paint];
+    if expanded {
+        for (i, digest) in [(3, lines[8]), (4, lines[9])] {
+            checked_part(&set, i, digest)?;
+            files.push(open_entry(game, &set, i)?);
+        }
+        tracing::info!("VinylStudio extended catalogue v2");
+    }
     let texpath = normalized(&game.join(TARGETS[2]).canonicalize()?.to_string_lossy());
     ACTIVE
         .set(Library {
-            files: [shop, wing, paint],
+            files,
             texpath,
             has_wing: sam.is_some(),
         })

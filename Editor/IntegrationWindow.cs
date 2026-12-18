@@ -18,7 +18,7 @@ public sealed partial class Dialogs
         var card=new Border{Background=ColorOf("#242A2D"),CornerRadius=new CornerRadius(7),Padding=new Thickness(14,11,14,10),Margin=new Thickness(0,1,0,10)};
         var box=new StackPanel();card.Child=box;
         var heading=new DockPanel();
-        var label=new TextBlock{Text=status.Title,Foreground=ColorOf(status.Ready?"#D3FA63":"#FFC681"),FontWeight=FontWeights.SemiBold};
+        var label=new TextBlock{Text=status.Title,Foreground=ColorOf(status.Expanded?"#D3FA63":"#FFC681"),FontWeight=FontWeights.SemiBold};
         DockPanel.SetDock(label,Dock.Right);heading.Children.Add(label);
         heading.Children.Add(new TextBlock{Text=status.Build.Length==0?"Vodka":"Vodka   ·   "+status.Build,FontWeight=FontWeights.SemiBold,MaxWidth=320,HorizontalAlignment=HorizontalAlignment.Left});
         box.Children.Add(heading);
@@ -28,16 +28,19 @@ public sealed partial class Dialogs
         if(status.CanInstall||status.NeedsDriver){
             d.Note(T("Редактор поставит VinylHost.exe рядом с vodka.exe, сохранит резервную копию настроек и изменит только путь к ядру в лаунчере.",
               "The editor places VinylHost.exe beside vodka.exe, backs up the settings and changes only the launcher's core path."));
-            d.Note(T("При запуске через Vodka загрузчик откроет виртуальную папку только для чтения и передаст её прежнему ядру. Архивы игры останутся на месте.",
+            if(status.Native)d.Note(T("Для этой сборки есть отдельное ядро с поддержкой новых карточек. Сохранятся прежние настройки и моды. Драйвер Dokan не нужен.",
+              "A matching local core supports new cards and your existing mods. No Dokan driver is needed."));
+            else d.Note(T("При запуске через Vodka загрузчик откроет виртуальную папку только для чтения и передаст её прежнему ядру. Архивы игры останутся на месте.",
               "When you start the game through Vodka, the runner opens a temporary read-only view for your existing core. Game archives stay in place."));
         }
+        if(status.Expanded&&profile.Companion)d.Note(T("Это дополнительный профиль SAMURAI. Библиотека общая с основным профилем.","This is the SAMURAI profile. It shares the main profile’s library."));
         if(status.NeedsDriver){
             d.Note(T("Сначала установи Dokan 2 x64. На странице разработчика выбери Dokan_x64.msi. Windows может запросить права администратора. Затем нажми «Проверить».",
               "Install Dokan 2 x64 first. Choose Dokan_x64.msi on the developer’s release page. Windows may ask for administrator permission. Then select Recheck."),true);
         }else if(status.Managed){
             d.Note(T("При отключении редактор вернёт исходный путь к vodka.exe. Сохранённые работы и остальные настройки останутся на месте.",
                      "Disconnecting restores the original vodka.exe path. Your designs and other settings are kept."));
-        }else if(status.Mode==LinkMode.BuiltIn){
+        }else if(status.Mode==LinkMode.BuiltIn&&!status.CanInstall){
             d.Note(T("Работы хранятся в mods\\VinylStudio и подключаются при следующем запуске. Зелёный индикатор подтверждает наличие загрузчика. Отображение в мастерской проверяется в игре.",
                      "Designs live in mods\\VinylStudio and load on the next launch. The green indicator confirms the reader was detected. It cannot verify the in-game shop."));
         }
@@ -69,7 +72,7 @@ public partial class MainWindow
         var version=Regex.Match(status.Build,@"\d+\.\d+\.\d+");
         LinkProduct.Text=version.Success?"Vodka "+version.Value:"Vodka";
         LinkSign.Text=status.Title;
-        LinkLamp.Fill=Brush(status.Ready?"#D3FA63":status.Mode==LinkMode.None?"#94A1AD":status.Mode==LinkMode.Invalid?"#FF8D70":"#FFC56F");
+        LinkLamp.Fill=Brush(status.Expanded?"#D3FA63":status.Mode==LinkMode.None?"#94A1AD":status.Mode==LinkMode.Invalid?"#FF8D70":"#FFC56F");
         LinkButton.ToolTip=status.Info+(store.Location.Vodka.Length==0?"":"\n"+store.Location.Vodka);
         ConnectButton.Visibility=status.CanInstall||status.Mode is LinkMode.None or LinkMode.Driver?Visibility.Visible:Visibility.Collapsed;
         ConnectButton.Content=status.Mode switch{

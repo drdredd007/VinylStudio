@@ -6,6 +6,7 @@ internal static class Smoke
     internal static void Run(string root)
     {
         static void Check(bool ok,string note){if(!ok)throw new InvalidOperationException(note);}
+        if(Environment.GetEnvironmentVariable("VINYL_TEST_DRIVER")=="1")Check(Integration.DriverAvailable(),"Editor cannot detect the installed Dokan driver");
         string sandbox=Path.Combine(root,"Test folder — каталог");
         string game=Path.Combine(sandbox,"Game");
         string host=Path.Combine(sandbox,"Vodka");
@@ -82,7 +83,55 @@ internal static class Smoke
         Array.Resize(ref fake,5000);
         System.Text.Encoding.ASCII.GetBytes("Invalid VinylStudio selection | VinylStudio mounted read-only library").CopyTo(fake,4070);
         File.WriteAllBytes(core,fake);hasDriver=false;
-        Check(link.Check().Mode==LinkMode.BuiltIn,"Native reader detection");
+        Check(link.Check().Mode==LinkMode.BuiltIn&&!link.Check().Expanded&&link.Check().CanInstall,"Previous native reader");
+        Array.Resize(ref fake,6000);
+        System.Text.Encoding.ASCII.GetBytes("VinylStudio extended catalogue v2").CopyTo(fake,5120);
+        File.WriteAllBytes(core,fake);
+        Check(link.Check().Mode==LinkMode.BuiltIn&&link.Check().Expanded&&!link.Check().CanInstall,"Native reader with cards");
+        // A private build may include a companion for a known core. Work only
+        // inside this disposable folder and never execute either application.
+        if(Environment.GetEnvironmentVariable("VINYL_FIXTURE_CORE") is {Length:>0} example){
+            File.Copy(example,core,true);
+            File.WriteAllBytes(configPath,configData);
+            var prior=System.Security.Cryptography.SHA256.HashData(File.ReadAllBytes(core));
+            var status=link.Check();
+            Check(status.CanInstall&&status.Native&&!status.NeedsDriver&&status.Ready&&!status.Expanded,"Native companion missing "+status.Info);
+            link.Change(false);
+            var managed=link.Check();
+            Check(managed.Native&&managed.Managed&&managed.Expanded&&managed.Ready,"Native integration not ready "+managed.Info);
+            Check(JsonDocument.Parse(File.ReadAllBytes(configPath)).RootElement.GetProperty("paths").GetProperty("larpExe").GetString()==runner,"Native path");
+            Check(File.ReadAllBytes(runner).AsSpan().IndexOf("VinylStudio extended catalogue v2"u8)>=0,"Missing native v2 capability");
+            Check(System.Security.Cryptography.SHA256.HashData(File.ReadAllBytes(core)).SequenceEqual(prior),"Original binary altered");
+            link.Change(true);
+            Check(configData.SequenceEqual(File.ReadAllBytes(configPath))&&!File.Exists(runner),"Companion disconnect");
+            string alt=Path.Combine(host,"CometCore");
+            Directory.CreateDirectory(alt);
+            string altConfig=Path.Combine(alt,"launcher-config.json");
+            var altExe=Path.Combine(alt,"vodka.exe");
+            File.Copy(example,altExe);
+            File.WriteAllText(altConfig,JsonSerializer.Serialize(new{paths=new{larpExe=altExe,gameDir=game}}));
+            var secondary=new Integration(Installation.Check(game,alt,"en"),()=>false);
+            Check(secondary.Folder==lib&&secondary.Check().Native,"Companion sharing");
+            link.Change(false);
+            secondary.Change(false);
+            Check(secondary.Check().Expanded&&link.Check().Expanded,"Independent profiles");
+            secondary.Change(true);
+            Check(!secondary.Check().Expanded&&link.Check().Expanded,"Independent disconnect");
+            link.Change(true);
+            Check(configData.SequenceEqual(File.ReadAllBytes(configPath))&&!File.Exists(runner),"Primary disconnect");
+            File.WriteAllText(Path.Combine(root,"NATIVE-PASS"),"Install, disconnect, simultaneous main and secondary profiles.");
+        }
+        var entries=CardRegistry.Read(lib);
+        string firstId=Design.NewId();
+        Check(entries.Reserve("sample",firstId)==0,"First reservation");
+        entries.Save(lib);
+        var recovered=CardRegistry.Read(lib);
+        Check(recovered.Reserve("sample",firstId)==0,"Same ID on re-export");
+        Check(recovered.Reserve("other",firstId)==1,"New model needs a different item");
+        for(int n=2;n<CardRegistry.Limit;n++)Check(recovered.Reserve("sample",Design.NewId())==n,"Token already used");
+        try{recovered.Reserve("sample",Design.NewId());throw new Exception("Card ID recycled");}catch(InvalidOperationException){}
+        var invalid=new Studio.Library{Works=[new Studio.Item{Id=Design.NewId(),Code="sample",Token=0,Mid=Slot.Separate}]};
+        try{CardRegistry.Read(lib,invalid);throw new Exception("Conflicting card assigned");}catch(InvalidDataException){}
         File.WriteAllText(settings,"{");
         Check(Installation.Load(settings)==null,"Corrupt configuration needs a new path prompt");
         Check(Directory.EnumerateFiles(game,"*",SearchOption.AllDirectories).All(f=>File.ReadAllBytes(f).SequenceEqual(new byte[]{0x21})),"Input was changed");

@@ -11,12 +11,18 @@
     <ApplicationIcon Condition="Exists('VinylStudio.ico')">VinylStudio.ico</ApplicationIcon>
     <Product>Vinyl Studio</Product>
     <Description>Customizable livery editor for Windows</Description>
-    <Version>1.1.0</Version>
+    <Version>1.2.0</Version>
     <DebugType>none</DebugType>
     <Deterministic>true</Deterministic>
     <NuGetAudit>false</NuGetAudit>
     <StartupObject>VinylStudio.App</StartupObject>
   </PropertyGroup>
+  <!-- Local builds can embed a companion for one exact source build.
+       Public packages ship only the portable VinylHost integration. -->
+  <ItemGroup Condition="'$(VinylNative)' != '' And '$(VinylNativeFor)' != ''">
+    <EmbeddedResource Include="$(VinylNative)" LogicalName="VinylStudio.Native" />
+    <AssemblyMetadata Include="VinylNativeFor" Value="$(VinylNativeFor)" />
+  </ItemGroup>
   <ItemGroup>
     <EmbeddedResource Include="../work/cargo/release/VinylHost.exe" LogicalName="VinylStudio.VinylHost" />
     <RuntimeHostConfigurationOption Include="Switch.System.Windows.Media.ShouldRenderEvenWhenNoDisplayDevicesAreAvailable" Value="true" />

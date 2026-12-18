@@ -58,10 +58,19 @@ public sealed partial class Dialogs:Window
        var current=store.Current().Works.FirstOrDefault(x=>x.Id==doc.Id);
        var d=new Dialogs(owner,current==null?T("Добавить в игру","Add to game"):T("Обновить работу","Update design"),store.Find(doc.Code).Title+"  /  "+doc.Name);
        d.Note(T("Вайс Винил   /   Внешний вид   /   Изменяемые окраски","Vice Vinyl   /   Appearance   /   Customizable Liveries"),true);
-       d.Note(T("В игре выбери «","In the game, choose “")+slot.Name+T("». Сохранятся штатные название, значок, цена и статус покупки.","”. The original title, icon, price and ownership status will be kept."));
-       d.Note(T("Мод подставит твой рисунок в эту карточку во всех мастерских, где она есть. Цвет кузова из предпросмотра в мод не попадёт.","Your artwork will appear on this card in every shop that offers it. Preview paint stays in your project."));
-       if(slot.Count>1)d.Note(T("В карточке есть и другие опции тюнинга. При выборе они тоже могут примениться.","This is a bundle. Other tuning options on the card may also apply."),true);
-       if(current!=null&&current.Mid!=slot.Mid)d.Note(T("Предыдущая карточка «","The previous card “")+current.Label+T("» освободится.","” will become available again."),true);
+       if(slot.IsNew){
+           d.Note(T($"Редактор добавит карточку «{doc.Name}» со своим номером. Цену и значок возьмёт с карточки-образца.",
+             $"A separate “{doc.Name}” entry uses its own title and ID. The price and icon come from a stock template."));
+           d.Note(T("Цвет кузова из предпросмотра в мод не попадёт. Твои штатные окраски остаются в списке.",
+             "Preview paint stays in your project. Stock liveries remain in the list."));
+           d.Note(T("Бета. Отображение и покупка в игре ещё не проверены. Перед покупкой проверь предпросмотр.",
+             "Beta. The in-game listing and purchase are unverified. Check the preview before buying."),true);
+       }else{
+           d.Note(T("В игре выбери «","In the game, choose “")+slot.Name+T("». Сохранятся штатные название, значок, цена и статус покупки.","”. The original title, icon, price and ownership status will be kept."));
+           d.Note(T("Мод подставит твой рисунок в эту карточку во всех мастерских, где она есть. Цвет кузова из предпросмотра в мод не попадёт.","Your artwork will appear on this card in every shop that offers it. Preview paint stays in your project."));
+           if(slot.Count>1)d.Note(T("В карточке есть и другие опции тюнинга. При выборе они тоже могут примениться.","This is a bundle. Other tuning options on the card may also apply."),true);
+       }
+       if(current!=null&&current.Mid!=slot.Mid)d.Note(T("Публикация изменит выбранную карточку. Уже потраченные в игре деньги не возвращаются.","This changes the selected card. Existing purchases will not be refunded."),true);
        if(store.Disabled)d.Note(T("В папке мода есть файл disabled. Автозагрузка отключена.","The mod folder contains a disabled file. Automatic loading is off."),true);
        d.Note(T("Проверка и упаковка при первом экспорте могут занять несколько минут. Игра не запустится.","The first verification and export may take a few minutes. The game will stay closed."));
        d.Add(T("Отмена","Cancel"));d.Add(current==null?T("Собрать мод","Build mod"):T("Обновить мод","Update mod"),()=>d.DialogResult=true,true);
@@ -71,7 +80,8 @@ public sealed partial class Dialogs:Window
     {
        var d=new Dialogs(owner,T("Мод собран","Mod ready"),doc.Name+"   /   "+store.Find(doc.Code).Title);
        d.Note(T("Вайс Винил   →   Внешний вид   →   Изменяемые окраски","Vice Vinyl   →   Appearance   →   Customizable Liveries"),true);
-       d.Note(T("В списке найди «","Find “")+s.Name+T("». В библиотеке редактора работа лежит под своим названием.","” in the list. The editor keeps the design under your project name."));
+       if(s.IsNew)d.Note(T($"Найди «{doc.Name}» в списке. Штатные варианты сохранены. Если карточка не видна, проверь индикатор загрузчика.","Look for “"+doc.Name+"” in the list. If the card is missing, check the integration indicator."));
+       else d.Note(T("В списке найди «","Find “")+s.Name+T("». В библиотеке редактора работа лежит под своим названием.","” in the list. The editor keeps the design under your project name."));
        if(store.Disabled)d.Note(T("Для загрузки мода удали свой файл disabled из папки VinylStudio.","Remove your disabled file from the VinylStudio mod folder to enable loading."),true);
        else d.Note(T("Набор подключится при следующем запуске Vodka. Если игра уже открыта, перезапусти её.","The new set will load the next time you start Vodka. Restart the game if it is already open."));
        d.Add(T("Готово","Done"),()=>d.DialogResult=true,true);d.ShowDialog();
@@ -111,7 +121,7 @@ public sealed partial class Dialogs:Window
         d.Note(T("Левая кнопка перемещает выбранный слой, правая вращает кузов, колесо приближает. Стрелки сдвигают на 0,1%, с Shift — на 1%. Клавиша F вписывает модель. Цвет кузова остаётся в проекте.","Drag a layer with the left mouse button. Orbit with the right button and zoom with the wheel. The arrow keys move the layer by 0.1%, or 1% with Shift. Press F to fit the vehicle. Body paint stays in your project."));
         d.Note(T("03     Публикация","03     Publish"),true);
         d.Note(T("Ctrl+S сохраняет проект, Ctrl+Shift+S создаёт отдельную копию. Ctrl+E сохраняет прозрачный атлас. «Добавить в игру» собирает мод, который загрузится при следующем запуске.","Ctrl+S saves your project. Ctrl+Shift+S makes an independent copy. Ctrl+E exports a transparent atlas. “Add to game” builds a mod for your next launch."));
-        d.Note(T("В игре найди указанную штатную карточку в «Вайс Винил» → «Изменяемые окраски». Редактор показывает примерную посадку на стандартном кузове. Освещение, колёса и навесные детали могут отличаться.","Find your chosen card under Vice Vinyl → Customizable Liveries. The preview shows the standard body. Lighting, wheels and optional parts may differ in the game."));
+        d.Note(T("В «Вайс Винил» → «Изменяемые окраски» найди имя проекта или выбранную штатную карточку. Редактор показывает примерную посадку на стандартном кузове. Освещение, колёса и навесные детали могут отличаться.","Find your project name or a chosen stock card under Vice Vinyl → Customizable Liveries. The preview shows the standard body. Lighting, wheels and optional parts may differ in the game."));
         d.Add(T("Шаблон UV в PNG","UV template PNG"),()=>d.DialogResult=true);d.Add(T("Понятно","Got it"),()=>d.DialogResult=false,true);
         return d.ShowDialog()==true;
     }

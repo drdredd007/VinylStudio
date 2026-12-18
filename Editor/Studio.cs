@@ -19,7 +19,7 @@ public sealed class Studio
        bridge=Path.Combine(home,"VinylBridge.exe");
        game=location.Game;
        CanPublish=isolation!=null||location.Vodka.Length!=0;
-       var mods=CanPublish?Path.Combine(location.Vodka,"mods"):Path.Combine(home,"NoLauncher");
+       var mods=CanPublish?location.ModRoot:Path.Combine(home,"NoLauncher");
        comet=Path.Combine(mods,"CometSamurai");
        Folder=isolation==null?Path.Combine(mods,"VinylStudio"):Path.Combine(isolation,"Library");
        Projects=Path.Combine(isolation??home,"Projects");
@@ -84,6 +84,7 @@ public sealed class Studio
         public string Code {get;set;}="";
         public string Mid {get;set;}="";
         public bool Primary {get;set;}
+        public int? Token {get;set;}
         public string Label {get;set;}="";
         public string Car {get;set;}="";
         [JsonIgnore] public string Subtitle=>Car+"   /   "+Label;
@@ -120,8 +121,10 @@ public sealed class Studio
     }
     public List<Slot> Available(Design d)
     {
-        var ids=Current().Works.Where(i=>i.Code==d.Code&&i.Id!=d.Id).Select(x=>x.Mid).ToHashSet();
-        return Find(d.Code).Slots.Where(s=>!ids.Contains(s.Mid)).ToList();
+        var ids=Current().Works.Where(i=>i.Code==d.Code&&i.Id!=d.Id&&i.Token==null).Select(x=>x.Mid).ToHashSet();
+        var result=Find(d.Code).Slots.Where(s=>!ids.Contains(s.Mid)).ToList();
+        if(!d.Primary)result.Insert(0,new Slot{Mid=Slot.Separate,Group="Vinyl Studio",Name=T("＋  Отдельная карточка  ·  β","＋  New card  ·  beta")});
+        return result;
     }
     public void Choose(Design d)
     {
@@ -156,10 +159,17 @@ public sealed class Studio
         using var guard=Lock();
         var old=Current();var car=Find(d.Code);
         var slot=Available(d).FirstOrDefault(s=>s.Mid==d.Mid)??throw new InvalidOperationException(T("Нет свободной карточки. Выбери другую.","This card is unavailable. Select another one."));
-        var item=new Item{Id=d.Id,Name=d.Name,Code=d.Code,Mid=d.Mid,Car=car.Title,Label=slot.Name,Primary=d.Primary};
+        if(slot.IsNew&&(d.Name.Trim().Length>64||d.Name.Any(c=>char.IsControl(c)||c is '~' or '>' or '<' or '%')))
+            throw new InvalidOperationException(T("Сократи имя карточки до 64 знаков. Убери ~, <, > и %.","Use up to 64 characters without ~, <, > or % for a card name."));
+        var item=new Item{Id=d.Id,Name=d.Name.Trim(),Code=d.Code,Mid=d.Mid,Car=car.Title,Label=slot.IsNew?"Vinyl Studio":slot.Name,Primary=d.Primary};
+        CardRegistry? registry=null;
+        if(slot.IsNew){
+            registry=CardRegistry.Read(Folder,old,Current(true));
+            item.Token=registry.Reserve(item.Code,item.Id);
+        }
         var next=new Library{Generation=Design.NewId(),Works=old.Works.Where(x=>x.Id!=d.Id).Append(item).ToList()};
         if(next.Works.Count>16)throw new InvalidOperationException(T("Одновременно можно подключить 16 проектов. Удали один из библиотеки.","Up to 16 projects can be active. Remove one from your library."));
-        await Commit(old,next,d,png,progress);
+        await Commit(old,next,d,png,progress,registry);
     }
     public async Task Remove(string id,Action<string> progress)
     {
@@ -168,7 +178,7 @@ public sealed class Studio
         if(keep.Count==old.Works.Count)throw new InvalidOperationException(T("Проект уже удалён.","The project has already been removed."));
         await Commit(old,new Library{Generation=Design.NewId(),Works=keep},null,null,progress);
     }
-    async Task Commit(Library old,Library next,Design? doc,byte[]? png,Action<string> progress)
+    async Task Commit(Library old,Library next,Design? doc,byte[]? png,Action<string> progress,CardRegistry? registry=null)
     {
         string discard=File.Exists(Pointer(true))?File.ReadAllText(Pointer(true)).Trim():"off";
         if(next.Works.Count==0){Activate("off",old.Generation);Prune(discard);return;}
@@ -190,7 +200,10 @@ public sealed class Studio
             await File.WriteAllBytesAsync(Path.Combine(folder,"manifest.json"),JsonSerializer.SerializeToUtf8Bytes(next,Design.Json));
             await Invoke(["publish",game,folder,comet],progress);
             var ready=File.ReadAllLines(Path.Combine(folder,"ready"));
-            if(ready.Length!=8||ready[0]!="VINYL1"||ready[1]!=next.Generation)throw new InvalidDataException(T("Неполная сборка мода.","The mod build is incomplete."));
+            bool expanded=next.Works.Any(w=>w.Token!=null);
+            if(ready.Length!=(expanded?10:8)||ready[0]!=(expanded?"VINYL2":"VINYL1")||ready[1]!=next.Generation||
+               (expanded&&(!File.Exists(Path.Combine(folder,"story.smr"))||!File.Exists(Path.Combine(folder,"text.smr")))))throw new InvalidDataException(T("Неполная сборка мода.","The mod build is incomplete."));
+            registry?.Save(Folder);
             Activate(next.Generation,old.Generation);
         } catch { Prune(next.Generation,next);throw; }
         Prune(discard);
@@ -207,7 +220,7 @@ public sealed class Studio
            var manifest=Path.Combine(dir,"manifest.json");
            var list=aborted??JsonSerializer.Deserialize<Library>(File.ReadAllBytes(manifest),Design.Json);
            if(list?.Generation!=id||list.Works.Any(q=>!Design.IsId(q.Id)))return;
-           var known=new HashSet<string>{manifest,Path.Combine(dir,"ready"),Path.Combine(dir,"shop.smr"),Path.Combine(dir,"paint.smr"),Path.Combine(dir,"comet","shop.smr")};
+           var known=new HashSet<string>{manifest,Path.Combine(dir,"ready"),Path.Combine(dir,"shop.smr"),Path.Combine(dir,"paint.smr"),Path.Combine(dir,"comet","shop.smr"),Path.Combine(dir,"story.smr"),Path.Combine(dir,"text.smr")};
            foreach(var w in list.Works){known.Add(Project(dir,w.Id));known.Add(ImagePath(dir,w.Id));}
            var subs=new[]{"images","projects","comet"}.Select(p=>Path.Combine(dir,p)).Where(Directory.Exists).ToArray();
            if(subs.Any(p=>!Safe(p))||Directory.EnumerateDirectories(dir).Except(subs).Any()||subs.Any(p=>Directory.EnumerateDirectories(p).Any()))return;

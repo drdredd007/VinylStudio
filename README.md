@@ -25,7 +25,7 @@ Vinyl Studio is a Windows x64 livery editor for a compatible local game installa
 
 ### Connect Vodka
 
-Choose the folder containing `vodka.exe` and `launcher-config.json`. Check the status in the top right. A built-in reader is detected automatically. For a standard build, close Vodka and choose **Install**.
+Choose the folder containing `vodka.exe` and `launcher-config.json`. Check the indicator in the top right. **Built in** or **Connected** in green means that separate cards are supported. **Built in · v1** in amber supports replacements only. For a standard build or a v1 upgrade, close Vodka and choose **Install**. With no Vodka folder selected, **Connect** opens folder selection.
 
 - Standard Windows x64 builds need a launcher that exposes `paths.larpExe` and passes the usual `run` command, a matching game folder, and the [Dokan 2 x64 runtime](https://github.com/dokan-dev/dokany/releases/tag/v2.3.1.1000). The editor links to the official installer if required. Installing the driver may require administrator permission. The editor does not install drivers or start the game.
 - The editor installs its embedded **VinylHost.exe** next to `vodka.exe`, backs up the settings in `mods/VinylStudio` and switches only the launcher’s core path. The original executable stays intact. Use the usual **Vodka launcher**. Starting the original core directly skips the integration.
@@ -34,9 +34,19 @@ Choose the folder containing `vodka.exe` and `launcher-config.json`. Check the s
 
 The package contains no game, launcher, system driver or personal mods.
 
-The original compatibility mode borrows an existing Customizable Liveries slot. This changes the artwork wherever that slot is shown and preserves its stock title, price, icon and ownership. Published designs live under `mods/VinylStudio` in the selected launcher. Restart the game to mount a new generation. Look under **Vice Vinyl → Appearance → Customizable Liveries**. Check the preview before purchasing. Removing a design restores the original art and does not refund a purchase.
+### New cards (beta)
 
-Up to 16 projects can be active at once. The library keeps one previous generation. Keep your own project files too. The editor verifies the generated overlays before activating them. Offline checks cover archive structure, export and readback. In-game purchase and repaint behaviour still require verification.
+1. Choose **New card · beta** at the bottom right. The project name becomes the title in both English and Russian. Use up to 64 characters without `~`, `<`, `>` or `%`.
+2. Select **Add to game → Build mod** and wait for verification. The game stays closed. At your next start, look under **Vice Vinyl → Appearance → Customizable Liveries**. The intended result is a separate item alongside the stock options, with the template's price and icon. The decal leaves uncovered paint areas transparent.
+3. Edit the same project to keep its card ID. Use **Ctrl+Shift+S** to create another. Use **My mods** to remove a design or roll back one generation. Check the preview and displayed price before buying.
+
+**Limits.** Up to 16 designs can be active. A specific model may run out of space sooner. The supported game layout has 46 candidate product IDs with no corresponding products in the checked tables. Each published project/vehicle pair keeps a reservation even after removal. Keep `mods/VinylStudio/card-ids.json` with the library when moving an installation. Other tools and unverified game versions may use these IDs differently. Do not mix independent libraries that use the same saves. No save data is edited. Offline verification covers the generated files. Menu visibility, purchase, ownership after reloading and repainting still need in-game testing.
+
+### Compatibility mode
+
+Choose a stock name in the card list to keep working with an old project. This mode borrows an existing Customizable Liveries slot. This changes the artwork wherever that slot is shown and preserves its stock title, price, icon and ownership. Published designs live under `mods/VinylStudio` in the selected launcher. Restart the game to mount a new generation. Look under **Vice Vinyl → Appearance → Customizable Liveries**. Check the preview before purchasing. Removing a design restores the original art and does not refund a purchase.
+
+Existing projects keep their chosen card. A library containing any separate card needs the expanded reader. The editor verifies the generated overlays before activation. Keep your own project files too. The editor caches up to 96 MiB of compressed table data under `Cache/shop-v2` to speed up repeat exports.
 
 ## Data
 

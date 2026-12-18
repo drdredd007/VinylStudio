@@ -223,6 +223,8 @@ public partial class MainWindow
    }
    async Task CheckPublish(string root,byte[] png,Action<string> log)
    {
+      Expect(doc.Mid==Slot.Separate,"New design should default to a separate card");
+      doc.Mid=store.Find(doc.Code).Slots[0].Mid;
       await store.Publish(doc,png,log);
       var first=store.Current();
       Expect(first.Works.Count==1,"install");
@@ -235,8 +237,9 @@ public partial class MainWindow
       copy.Name="Second";
       await store.Publish(copy,png,log);
       var two=store.Current();Expect(two.Works.Count==2,"2nd design");
+      Expect(two.Works[0].Token==null&&two.Works[1].Token==0,"Mixed compatibility and independent card");
       copy.Name="Edited";await store.Publish(copy,png,log);
-      Expect(store.Current().Works.Count==2&&store.OpenItem(copy.Id).Name=="Edited","update existing");
+      Expect(store.Current().Works.Count==2&&store.OpenItem(copy.Id).Name=="Edited"&&store.Current().Works[1].Token==0,"update existing");
       var before=store.Current().Generation;
       try{await store.Publish(copy,new byte[100],log);throw new Exception("Invalid PNG was accepted");}catch(InvalidOperationException){ }
       Expect(store.Current().Generation==before,"atomic publish failed");
@@ -246,7 +249,7 @@ public partial class MainWindow
       store.Rollback();await store.Remove(doc.Id,log);
       Expect(store.Current().Works.Count==0,"empty library");
       store.Rollback();Expect(store.Current().Works.Count==1,"restore from empty");
-      log("publish, collision, update, invalid export, removal, rollback and restore passed");
+      log("publish, collision, mixed cards, stable ID, invalid export, removal, rollback and restore passed");
    }
 }
 #endif

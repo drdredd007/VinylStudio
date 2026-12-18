@@ -25,7 +25,11 @@ jobs:
         uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5
         with:
           persist-credentials: false
-      - name: Verify the read-only local view on a synthetic asset
+      - name: Set up .NET
+        uses: actions/setup-dotnet@26b0ec14cb23fa6904739307f278c14f94c95bf1 # v5
+        with:
+          dotnet-version: '10.0.x'
+      - name: Verify the read-only local view and the editor on synthetic assets
         shell: pwsh
         run: |
           $ErrorActionPreference = 'Stop'
@@ -38,8 +42,19 @@ jobs:
           python -B Scripts/dokan_headers.py
           if ($LASTEXITCODE) { throw 'Header verification failed' }
           $env:VINYL_TEST_DRIVER = '1'
-          cargo +stable test --manifest-path Integration/Cargo.toml --locked --release -- --nocapture
+          $env:CARGO_TARGET_DIR = Join-Path $PWD 'work/cargo'
+          cargo +stable test --manifest-path Integration/Cargo.toml --locked --release -- --test-threads=1 --nocapture
           if ($LASTEXITCODE) { throw 'Driver integration test failed' }
+          cargo +stable build --manifest-path Integration/Cargo.toml --locked --release
+          if ($LASTEXITCODE) { throw 'Cannot build test runner' }
+          dotnet publish Editor/VinylStudio.csproj -c Release -p:DefineConstants=QA --self-contained false --artifacts-path work/qa-build -o work/qa-editor
+          if ($LASTEXITCODE) { throw 'Cannot build integration checks' }
+          $check = New-Item -ItemType Directory -Path (Join-Path $env:RUNNER_TEMP 'VinylStudioTest')
+          dotnet work/qa-editor/VinylStudio.dll --smoke $check.FullName
+          if ($LASTEXITCODE -or !(Test-Path -LiteralPath (Join-Path $check 'PASS'))) {
+            Get-Content -LiteralPath (Join-Path $check 'error.log')
+            throw 'Dokan detection or installation check failed'
+          }
 
   portable:
     runs-on: windows-2025

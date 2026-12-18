@@ -1,3 +1,5 @@
+mod insert;
+pub(crate) mod market;
 use super::{Res, Work, hex, vf};
 use or_io::{
     container::rpf::{Gta6Mount, GtaViKeys, open_at, rpf9::gta6_patch::*},
@@ -77,7 +79,9 @@ impl Schema {
                 _ => continue,
             };
             if n % size != 0 {
-                return Err(crate::tr("Другая структура записи", "Unexpected record structure").into());
+                return Err(
+                    crate::tr("Другая структура записи", "Unexpected record structure").into(),
+                );
             }
             for p in (pos..pos + n).step_by(size) {
                 dest.insert(u32at(bytes, p + 8), p);
@@ -97,11 +101,13 @@ impl Schema {
             .ok_or(crate::tr("Недопустимый указатель", "Invalid pointer"))?;
         let off = q >> 20;
         if n > u32at(d, p + 4) as usize || off + n * stride > *size {
-            return Err(crate::tr("Указатель за пределами таблицы", "Pointer outside table").into());
+            return Err(
+                crate::tr("Указатель за пределами таблицы", "Pointer outside table").into(),
+            );
         }
         Ok(base + off..base + off + n * stride)
     }
-    fn product(&self, d: &mut [u8], w: &Work) -> Res<()> {
+    fn product(&self, d: &mut [u8], w: &Work, edit: bool) -> Res<()> {
         let slot = |s: &str| hex(&w.slot[s]).map(|v| v as u32);
         let mid = slot("mid")?;
         let feature = slot("feature")?;
@@ -109,8 +115,14 @@ impl Schema {
             .cars
             .get(&slot("spec")?)
             .ok_or(crate::tr("Нет локальной модели", "Local vehicle not found"))?;
-        let &m = self.mods.get(&mid).ok_or(crate::tr("Нет карточки", "Card not found"))?;
-        let &f = self.features.get(&feature).ok_or(crate::tr("Нет варианта окраски", "Livery option not found"))?;
+        let &m = self
+            .mods
+            .get(&mid)
+            .ok_or(crate::tr("Нет карточки", "Card not found"))?;
+        let &f = self
+            .features
+            .get(&feature)
+            .ok_or(crate::tr("Нет варианта окраски", "Livery option not found"))?;
         if u64at(d, c + 24) != hex(&w.car["body"])?
             || !self
                 .span(d, c + 40, 4)?
@@ -131,13 +143,19 @@ impl Schema {
         {
             return Err(format!(
                 "{} {} / {}",
-                crate::tr("Условия продажи изменились для", "Purchase conditions changed for"),
-                w.car["code"], w.slot["mid"]
+                crate::tr(
+                    "Условия продажи изменились для",
+                    "Purchase conditions changed for"
+                ),
+                w.car["code"],
+                w.slot["mid"]
             )
             .into());
         }
         let mask = u64at(d, m + 64);
-        wide(d, m + 64, mask | VICE_VINYL);
+        if edit {
+            wide(d, m + 64, mask | VICE_VINYL);
+        }
         Ok(())
     }
 }
@@ -151,7 +169,10 @@ impl Preset {
         let &p = t
             .style
             .get(&if primary { 0x4386fccc } else { 0x819c56aa })
-            .ok_or(crate::tr("Нет образца материала", "Missing reference material"))?;
+            .ok_or(crate::tr(
+                "Нет образца материала",
+                "Missing reference material",
+            ))?;
         let mut head = data[p..p + 208].to_vec();
         let mut tables = Vec::new();
         for (k, size) in SIZES.iter().enumerate() {
@@ -175,9 +196,16 @@ impl Preset {
     }
     fn apply(&self, t: &Schema, data: &mut [u8], w: &Work) -> Res<()> {
         let style = hex(&w.slot["style"])? as u32;
-        let &p = t.style.get(&style).ok_or(crate::tr("Нет указанного шаблона", "Missing template"))?;
+        let &p = t
+            .style
+            .get(&style)
+            .ok_or(crate::tr("Нет указанного шаблона", "Missing template"))?;
         if t.body != Some(hex(&w.car["body"])?) {
-            return Err(crate::tr("Кузов не совпадает с проектом", "Body does not match project").into());
+            return Err(crate::tr(
+                "Кузов не совпадает с проектом",
+                "Body does not match project",
+            )
+            .into());
         }
         // Do not transplant resource pointers or alter other variants.
         for (k, size) in SIZES.iter().enumerate() {
@@ -186,11 +214,19 @@ impl Preset {
                 continue;
             }
             if span.len() != self.tables[k].len() {
-                return Err(crate::tr("Другой размер массива материалов", "Unexpected material array size").into());
+                return Err(crate::tr(
+                    "Другой размер массива материалов",
+                    "Unexpected material array size",
+                )
+                .into());
             }
             for &other in t.style.values() {
                 if other != p && t.span(data, other + 56 + k * 16, *size)? == span {
-                    return Err(crate::tr("Общая палитра с другим вариантом", "Palette shared with another variant").into());
+                    return Err(crate::tr(
+                        "Общая палитра с другим вариантом",
+                        "Palette shared with another variant",
+                    )
+                    .into());
                 }
             }
             data[span].copy_from_slice(&self.tables[k]);
@@ -203,11 +239,48 @@ impl Preset {
     }
 }
 
+// Older SAMURAI overlays reuse the first palette by pointing two style
+// headers at the same rows. Restore the second header's original storage,
+// copying the active values so both styles remain unchanged.
+fn independent_palette(body: &mut [u8], stock: &[u8], schema: &Schema) -> Res<()> {
+    let Some(&to) = schema.style.get(&0xa696d487) else {
+        return Ok(());
+    };
+    let Some(&from) = schema.style.get(&0x4386fccc) else {
+        return Ok(());
+    };
+    if body.len() != stock.len() {
+        return Err("Incompatible SAMURAI palette".into());
+    }
+    for (i, size) in SIZES.iter().enumerate() {
+        let field = 56 + 16 * i;
+        let dst = to + field;
+        if body[dst..dst + 16] == stock[dst..dst + 16] {
+            continue;
+        }
+        let src = from + field;
+        if body[dst..dst + 16] != stock[src..src + 16] {
+            return Err("Unexpected SAMURAI palette alias".into());
+        }
+        let current = schema.span(body, dst, *size)?;
+        let original = schema.span(stock, dst, *size)?;
+        if current.len() != original.len() || body[original.clone()] != stock[original.clone()] {
+            return Err("Conflicting SAMURAI material data".into());
+        }
+        body.copy_within(current, original.start);
+        body[dst..dst + 16].copy_from_slice(&stock[dst..dst + 16]);
+    }
+    Ok(())
+}
+
 pub fn publish(game: &Path, out: &Path, works: &[Work], comet: Option<&Path>) -> Res<()> {
     let path = game.join(vf::TARGETS[0]);
     let mut file = File::open(&path)?;
     let keys = GtaViKeys::for_install_with(None, Some(&game.join("game_scarlett_master.exe")))?
-        .ok_or(crate::tr("Не найдена локальная установка", "Local installation not found"))?;
+        .ok_or(crate::tr(
+            "Не найдена локальная установка",
+            "Local installation not found",
+        ))?;
     let mount = Gta6Mount {
         base: BASE,
         archive: open_at(&mut file, BASE, &keys)?,
@@ -215,6 +288,10 @@ pub fn publish(game: &Path, out: &Path, works: &[Work], comet: Option<&Path>) ->
     let row = |w: &Work, s: &str| w.car[s].as_u64().unwrap() as u32;
     let mut entries = BTreeMap::new();
     entries.insert(GLOBAL, 0x6c515f365f7bdf08);
+    if crate::card::cards(works).next().is_some() {
+        entries.insert(1127, 0x630d3cfc6b4e593e);
+        entries.insert(1470, 0xd5ad9b21ad36303a);
+    }
     for w in works {
         entries.insert(row(w, "specEntry"), hex(&w.car["specKey"])?);
         entries.insert(row(w, "stylesEntry"), hex(&w.car["stylesKey"])?);
@@ -244,7 +321,11 @@ pub fn publish(game: &Path, out: &Path, works: &[Work], comet: Option<&Path>) ->
         let mut check = Vec::new();
         for (&entry, &id) in &list {
             if mount.archive.entries.get(entry as usize).map(|e| e.name64) != Some(id) {
-                return Err(crate::tr("Другая версия данных автомобилей", "Unsupported vehicle data version").into());
+                return Err(crate::tr(
+                    "Другая версия данных автомобилей",
+                    "Unsupported vehicle data version",
+                )
+                .into());
             }
             if let Some((parts, h)) = shared.get(&entry) {
                 let parts: &Vec<(u64, Vec<u8>)> = parts;
@@ -256,14 +337,17 @@ pub fn publish(game: &Path, out: &Path, works: &[Work], comet: Option<&Path>) ->
                 Some(layer) => read_row_by_chunks(&mount, layer, &keys, entry)?,
                 None => read_row_by_chunks(&mount, &mut file, &keys, entry)?,
             };
-            let t = Schema::read(&body)?;
-            for w in works {
-                if entry == GLOBAL || entry == row(w, "specEntry") {
-                    t.product(&mut body, w)?;
+            if matches!(entry, 1127 | 1470) {
+                insert::categories(&mut body, works, false)
+                    .map_err(|e| format!("Category {entry} • {e}"))?;
+            } else {
+                let t = Schema::read(&body)?;
+                if entry == TEMPLATE && sam.is_some() && crate::card::cards(works).next().is_some()
+                {
+                    independent_palette(&mut body, &basis, &t)?;
                 }
-                if entry == row(w, "stylesEntry") {
-                    materials[w.primary as usize].apply(&t, &mut body, w)?;
-                }
+                insert::apply(entry, &mut body, &t, works, &materials)
+                    .map_err(|e| format!("{} {entry} • {e}", crate::tr("Таблица", "Table")))?;
             }
             let h = blake3::hash(&body);
             let patch = BodyPatch {
@@ -291,15 +375,28 @@ pub fn publish(game: &Path, out: &Path, works: &[Work], comet: Option<&Path>) ->
         for (entry, hash) in check {
             let actual = read_row_by_chunks(&verified, &mut reader, &keys, entry)?;
             if blake3::hash(&actual) != hash {
-                return Err(crate::tr("Не удалось проверить результат сборки мастерской", "Workshop verification failed").into());
+                return Err(crate::tr(
+                    "Не удалось проверить результат сборки мастерской",
+                    "Workshop verification failed",
+                )
+                .into());
             }
         }
         Ok(())
     };
-    println!("{}", crate::tr("Мастерская • обычный запуск", "Workshop • standard launch"));
+    println!(
+        "{}",
+        crate::tr("Мастерская • обычный запуск", "Workshop • standard launch")
+    );
     build(out, None)?;
     if comet.is_some() {
-        println!("{}", crate::tr("Мастерская • совместимость с SAMURAI", "Workshop • SAMURAI compatibility"));
+        println!(
+            "{}",
+            crate::tr(
+                "Мастерская • совместимость с SAMURAI",
+                "Workshop • SAMURAI compatibility"
+            )
+        );
         build(&out.join("comet"), comet)?;
     }
     Ok(())

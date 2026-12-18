@@ -1,6 +1,6 @@
 //! Optional Vodka runner. Receives the normal launch command from the user,
 //! prepares a local read-only file view, then delegates to the original sibling
-//! vodka.exe. The editor never runs this command, only --vinyl-check-driver.
+//! vodka.exe. The editor never starts the runner or the game.
 #[path = "../Native/vf.rs"]
 mod vf;
 mod view;
@@ -72,9 +72,6 @@ fn layers(game: &Path, folder: &Path, id: &str) -> io::Result<HashMap<usize, vf:
     let mut loaded = HashMap::new();
     for &(i, index) in &[(0usize, 2usize), (2, 3), (3, 8), (4, 9)][..2 + extras] {
         let expected = fields[index];
-        if expected == "-" && i >= 3 {
-            continue;
-        }
         let part = set.join(vf::FRAGMENTS[i]);
         regular(&part)?;
         let mut f = File::open(part)?;
@@ -243,6 +240,84 @@ mod tests {
         ] {
             assert!(run_target(&[name.into()]).unwrap().is_none())
         }
+    }
+    #[test]
+    fn complete_library_only() -> io::Result<()> {
+        let root = env::temp_dir().join(format!(
+            "vinyl-parts-{}-{}",
+            std::process::id(),
+            std::time::SystemTime::now()
+                .duration_since(std::time::UNIX_EPOCH)
+                .unwrap()
+                .as_nanos()
+        ));
+        let game = root.join("source");
+        let id = "00112233445566778899aabbccddeeff";
+        let folder = root.join("library");
+        let set = folder.join("sets").join(id);
+        fs::create_dir_all(&set)?;
+        let ready = set.join("ready");
+        let mut lines = vec!["VINYL2".to_owned(), id.to_owned()];
+        for (i, k) in [(0, 2), (2, 3), (3, 8), (4, 9)] {
+            let path = game.join(vf::TARGETS[i]);
+            fs::create_dir_all(path.parent().unwrap())?;
+            fs::write(&path, vec![10; 131072])?;
+            vf::build(&set, &game, i, vec![(4096, vec![23 + i as u8; 500])])?;
+            let bytes = fs::read(set.join(vf::FRAGMENTS[i]))?;
+            lines.resize(k, "-".to_owned());
+            lines.push(
+                blake3::Hash::from_bytes(bytes[bytes.len() - 32..].try_into().unwrap())
+                    .to_hex()
+                    .to_string(),
+            );
+        }
+        let write = |v: &[String]| fs::write(&ready, v.join("\n"));
+        write(&lines)?;
+        let mut full = layers(&game, &folder, id)?;
+        assert_eq!(full.len(), 4);
+        for (&i, layer) in &mut full {
+            let mut out = [10; 512];
+            assert!(layer.apply(4095, &mut out));
+            assert_eq!(out[0], 10);
+            assert!(out[1..501].iter().all(|n| *n == 23 + i as u8));
+            assert_eq!(out[501], 10);
+        }
+        if env::var("VINYL_TEST_DRIVER").as_deref() == Ok("1") {
+            let m = root.join("view");
+            let mut view = view::View::new(&game, full, id)?;
+            view.mount(&m)?;
+            for i in [0, 2, 3, 4] {
+                let virtual_path = m.join(vf::TARGETS[i]);
+                let inf = fs::read(&virtual_path)?;
+                assert_eq!(inf[4096], 23 + i as u8);
+                assert!(File::options().write(true).open(virtual_path).is_err());
+            }
+            view.close();
+            assert!(!m.exists());
+        }
+        write(&lines[..8])?;
+        assert!(layers(&game, &folder, id).is_err());
+        let mut broken = lines.clone();
+        broken[8] = "-".to_owned();
+        write(&broken)?;
+        assert!(layers(&game, &folder, id).is_err());
+        lines[0] = "VINYL1".to_owned();
+        write(&lines[..8])?;
+        assert_eq!(layers(&game, &folder, id)?.len(), 2);
+        for i in [0, 2, 3, 4] {
+            let file = game.join(vf::TARGETS[i]);
+            assert!(fs::read(&file)?.iter().all(|&b| b == 10));
+            fs::remove_file(&file)?;
+            fs::remove_file(set.join(vf::FRAGMENTS[i]))?;
+            for d in file.ancestors().skip(1).take_while(|d| *d != game) {
+                fs::remove_dir(d)?;
+            }
+        }
+        fs::remove_file(ready)?;
+        for d in [set, folder.join("sets"), folder, game, root] {
+            fs::remove_dir(d)?;
+        }
+        Ok(())
     }
     #[test]
     fn invalid_pointer_cannot_escape() -> io::Result<()> {

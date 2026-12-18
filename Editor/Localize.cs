@@ -52,7 +52,7 @@ public sealed class LocExtension(string key) : MarkupExtension
         "Colour" => T("ЦВЕТ СЛОЯ","LAYER COLOUR"),
         "Workshop" => T("Вайс Винил","Vice Vinyl"),
         "Card" => T("КАРТОЧКА В ИГРЕ","IN-GAME CARD"),
-        "CardTip" => T("Название штатной карточки в разделе «Изменяемые окраски»","Stock card name under Customizable Liveries"),
+        "CardTip" => T("Создание или замена в разделе «Изменяемые окраски»","Create a new card or replace a stock design under Customizable Liveries"),
         "Loading" => T("Чтение каталога…","Reading catalogue…"),
         "Preparing" => T("Подготовка","Preparing"),
         "LoadingBody" => T("Загрузка кузова","Loading body"),

@@ -111,7 +111,9 @@ public partial class MainWindow
        if(vehicle==null||busy||Card.SelectedItem is not Slot slot)return;
        try{
           RefreshIntegration();
-          if(!link.Ready){IntegrationClick(sender,e);return;}
+          if(!link.Ready||(!link.Expanded&&(slot.IsNew||store.Current().Works.Any(q=>q.Token!=null&&q.Id!=doc.Id)))){
+              IntegrationClick(sender,e);return;
+          }
           doc.Validate();
           if(!Dialogs.Confirm(this,store,doc,slot))return;
           SetBusy(true,T("Сборка мода","Building mod"),T("Переношу рисунок на кузов…","Applying artwork to the body…"));
@@ -119,7 +121,7 @@ public partial class MainWindow
           byte[] png=await Task.Run(()=>Atlas.Png(vehicle,art));
           await store.Publish(doc,png,s=>BusyDetail.Text=s);
           RefreshCards();
-          Tell(T("Вайс Винил   /   Изменяемые окраски   /   ","Vice Vinyl   /   Customizable Liveries   /   ")+slot.Name+T("     ·     После следующего запуска Vodka","     ·     On next Vodka launch"));
+          Tell(T("Вайс Винил   /   Изменяемые окраски   /   ","Vice Vinyl   /   Customizable Liveries   /   ")+(slot.IsNew?doc.Name:slot.Name)+T("     ·     После следующего запуска Vodka","     ·     On next Vodka launch"));
           Dialogs.Result(this,store,doc,slot);
        }catch(Exception ex){Error(ex);}finally{SetBusy(false);}
    }
