@@ -81,7 +81,7 @@ jobs:
           retention-days: 30
 
   release:
-    needs: portable
+    needs: [portable, mount-test]
     if: github.event_name == 'push' && github.ref_type == 'tag' && startsWith(github.ref_name, 'v')
     runs-on: ubuntu-latest
     permissions:

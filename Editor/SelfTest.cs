@@ -21,7 +21,7 @@ public partial class MainWindow
        el.UpdateLayout();
        var canvas=new DrawingVisual();
        using(var dc=canvas.RenderOpen()){
-          dc.DrawRectangle(Brushes.CornflowerBlue,null,new Rect(0,0,w,h));
+          dc.DrawRectangle(Brush("#1C2023"),null,new Rect(0,0,w,h));
           dc.DrawRectangle(new VisualBrush(el){Stretch=Stretch.Fill,ViewboxUnits=BrushMappingMode.Absolute,Viewbox=new Rect(0,0,w,h)},null,new Rect(0,0,w,h));
        }
        b.Render(canvas);
@@ -140,6 +140,16 @@ public partial class MainWindow
        InvokeClose("help",T("Понятно","Got it"));Dialogs.Help(this);Expect(error=="","Help "+error);
        InvokeClose("library",T("Закрыть","Close"));Dialogs.Library(this,store);Expect(error=="","Library "+error);
        await Settle();
+       InvokeClose("connection",T("Закрыть","Close"));Dialogs.IntegrationWindow(this,store.Location,link);Expect(error=="","Integration "+error);
+       var real=link;
+       if(real.Build.EndsWith("-vinyl",StringComparison.Ordinal))Expect(real.Mode==LinkMode.BuiltIn,"Local reader recognition "+real.Mode);
+       log("Selected runner "+real.Build+" · "+real.Mode);
+       var stock=new LinkStatus(LinkMode.Available,"v0.7.7",T("В этой сборке загрузчик Vinyl Studio не подключён.","Vinyl Studio is not connected to this build."),false,true,true);
+       ApplyIntegration(stock);RefreshCards();
+       await Shot(root,"stock",1100,650);
+       Expect(ConnectButton.IsVisible&&!PublishButton.IsEnabled&&TitleBox.ActualWidth>120,"Unlinked header layout");
+       InvokeClose("install",T("Закрыть","Close"));Dialogs.IntegrationWindow(this,store.Location,stock);Expect(error=="","Installer "+error);
+       ApplyIntegration(real);RefreshCards();
        var sample=doc.Copy();double before=Current!.Width;
        SetParam(2,31.5);Expect(Math.Abs(Current!.Width-31.5)<.01,"Size change");UndoClick(this,new RoutedEventArgs());Expect(Current!.Width==before,"Undo size");
        AddLayer(Shape.Star);var layer=Current!;SetParam(4,-63);Expect(layer.Angle==-63,"Angle");

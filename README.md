@@ -23,7 +23,16 @@ Vinyl Studio is a Windows x64 livery editor for a compatible local game installa
 
 ## Publishing
 
-**Publishing requires a compatible Vinyl Studio reader in Vodka.** Choosing a folder does not install a launcher. A stock launcher that lacks this reader will ignore the overlay files. The editor package contains no game, launcher or third-party mods.
+### Connect Vodka
+
+Choose the folder containing `vodka.exe` and `launcher-config.json`. Check the status in the top right. A built-in reader is detected automatically. For a standard build, close Vodka and choose **Install**.
+
+- Standard Windows x64 builds need a launcher that exposes `paths.larpExe` and passes the usual `run` command, a matching game folder, and the [Dokan 2 x64 runtime](https://github.com/dokan-dev/dokany/releases/tag/v2.3.1.1000). The editor links to the official installer if required. Installing the driver may require administrator permission. The editor does not install drivers or start the game.
+- The editor installs its embedded **VinylHost.exe** next to `vodka.exe`, backs up the settings in `mods/VinylStudio` and switches only the launcher’s core path. The original executable stays intact. Use the usual **Vodka launcher**. Starting the original core directly skips the integration.
+- When a design is active, the runner exposes game assets to the original core through a temporary, local, read-only view. No duplicate game archive is created. Shader preparation and launches without active designs use the original folder. Set the library to disabled if a different mod requires writes to the game folder.
+- Click the status to change folders or **Disconnect**. This restores the original core path and keeps your designs. Disconnect before upgrading Vodka, then reconnect if needed. Unknown cores, conflicting files and redirected install directories are left untouched. A green indicator confirms the integration was detected, not that an in-game purchase has been tested.
+
+The package contains no game, launcher, system driver or personal mods.
 
 The original compatibility mode borrows an existing Customizable Liveries slot. This changes the artwork wherever that slot is shown and preserves its stock title, price, icon and ownership. Published designs live under `mods/VinylStudio` in the selected launcher. Restart the game to mount a new generation. Look under **Vice Vinyl → Appearance → Customizable Liveries**. Check the preview before purchasing. Removing a design restores the original art and does not refund a purchase.
 

@@ -110,6 +110,8 @@ public partial class MainWindow
    {
        if(vehicle==null||busy||Card.SelectedItem is not Slot slot)return;
        try{
+          RefreshIntegration();
+          if(!link.Ready){IntegrationClick(sender,e);return;}
           doc.Validate();
           if(!Dialogs.Confirm(this,store,doc,slot))return;
           SetBusy(true,T("Сборка мода","Building mod"),T("Переношу рисунок на кузов…","Applying artwork to the body…"));

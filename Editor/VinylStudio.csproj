@@ -18,6 +18,7 @@
     <StartupObject>VinylStudio.App</StartupObject>
   </PropertyGroup>
   <ItemGroup>
+    <EmbeddedResource Include="../work/cargo/release/VinylHost.exe" LogicalName="VinylStudio.VinylHost" />
     <RuntimeHostConfigurationOption Include="Switch.System.Windows.Media.ShouldRenderEvenWhenNoDisplayDevicesAreAvailable" Value="true" />
     <RuntimeHostConfigurationOption Include="Switch.System.Windows.Media.ShouldNotRenderInNonInteractiveWindowStation" Value="false" />
   </ItemGroup>

@@ -139,7 +139,7 @@ public sealed partial class Dialogs
             if(first&&problem.Length>0){Note(problem,true);return;}
             Note(string.IsNullOrWhiteSpace(host.input.Text)?
                 Pick("Без Vodka доступны примерка, сохранение проектов и экспорт PNG.","Leave Vodka blank to preview, save projects and export PNGs."):
-                Pick("Публикация требует поддержки Vinyl Studio в ядре Vodka. Моды хранятся в папке Vodka\\mods\\VinylStudio.","Publishing requires a Vinyl Studio compatible Vodka core. Files go to Vodka\\mods\\VinylStudio."),false);
+                Pick("Статус загрузчика появится справа сверху. Если потребуется, нажми «Установить» в редакторе.","Check the Vodka status in the top right of the editor. Choose Install there if needed."),false);
         }
         game.input.TextChanged+=(_,_)=>{host.input.Text=Guess(game.input.Text);Refresh();};
         host.input.TextChanged+=(_,_)=>Refresh();

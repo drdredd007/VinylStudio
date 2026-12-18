@@ -9,7 +9,7 @@
     <Viewbox Width="34" Height="32" Margin="0,0,9,0"><Canvas Width="42" Height="32">
        <Path Fill="{StaticResource Acid}" Data="M0,1 H10 L16,19 L26,1 H36 L19,31 H11 Z M39,1 H42 L25,31 H22 Z"/>
     </Canvas></Viewbox>
-    <TextBlock FontSize="20" FontWeight="Bold">Vinyl <Run Foreground="#AAB2B8" FontWeight="Normal">Studio</Run></TextBlock>
+    <TextBlock x:Name="BrandLabel" FontSize="20" FontWeight="Bold">Vinyl <Run Foreground="#AAB2B8" FontWeight="Normal">Studio</Run></TextBlock>
     <Border Width="1" Height="25" Background="{StaticResource Line}" Margin="19,0,17,0"/>
     <Button Style="{StaticResource Glyph}" Content="&#xE710;" ToolTip="{local:Loc NewProject}" Click="CreateClick"/>
     <Button Style="{StaticResource Glyph}" Content="&#xE8E5;" ToolTip="{local:Loc OpenProject}" Click="OpenClick"/>
@@ -20,7 +20,18 @@
      <Button Content="{local:Loc Save}" Style="{StaticResource Ghost}" ToolTip="Ctrl+S" Click="SaveClick"/>
      <Button Content="{local:Loc Copy}" Style="{StaticResource Ghost}" ToolTip="{local:Loc SaveAs}" Click="SaveCopyClick"/>
      <Button Content="PNG" Style="{StaticResource Ghost}" ToolTip="{local:Loc Export}" Click="PngClick"/>
-     <Border Width="1" Height="23" Background="{StaticResource Line}" Margin="10,0,12,0"/>
+     <Border Width="1" Height="23" Background="{StaticResource Line}" Margin="10,0,9,0"/>
+     <Button x:Name="LinkButton" Style="{StaticResource Ghost}" Padding="4,0,7,0" Click="IntegrationClick" MinHeight="38">
+       <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
+         <Ellipse x:Name="LinkLamp" Width="8" Height="8" Margin="0,1,8,0" Fill="{StaticResource Muted}" VerticalAlignment="Center"/>
+         <StackPanel VerticalAlignment="Center">
+           <TextBlock x:Name="LinkProduct" Text="Vodka" FontSize="13" FontWeight="SemiBold" Foreground="{StaticResource Text}"/>
+           <TextBlock x:Name="LinkSign" FontSize="11" Foreground="#AEB7BF" FontWeight="Normal"/>
+         </StackPanel>
+       </StackPanel>
+     </Button>
+     <Button x:Name="ConnectButton" Click="IntegrationClick" Foreground="{StaticResource Acid}" MinHeight="32" Padding="9,5" Margin="3,0,0,0"/>
+     <Border Width="1" Height="23" Background="{StaticResource Line}" Margin="9,0,12,0"/>
      <Button Click="LibraryClick" Margin="0,0,9,0"><StackPanel Orientation="Horizontal"><TextBlock Text="&#xE8F1;" FontFamily="Segoe MDL2 Assets" Margin="0,1,7,0"/><TextBlock Text="{local:Loc Library}"/><TextBlock Text="0" x:Name="Counter" Foreground="{StaticResource Acid}" Margin="8,0,0,0"/></StackPanel></Button>
      <Button x:Name="PublishButton" Click="PublishClick" Style="{StaticResource Strong}"><StackPanel Orientation="Horizontal"><TextBlock Text="&#xE898;" FontFamily="Segoe MDL2 Assets" Margin="0,1,8,0"/><TextBlock x:Name="PublishLabel" Text="{local:Loc Publish}"/></StackPanel></Button>
    </StackPanel>
