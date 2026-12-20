@@ -38,7 +38,7 @@ cargo test --release --locked catalogue_roundtrip -- --ignored
 
 The active generation has a VINYL2 receipt, a nativeVersion of 1 in manifest.json, and four read-only layers for the workshop catalogue, texture pack, shop products and localized labels. The editor prepares each set outside the game directory and switches native.txt only after validating it. Keep the reservation file with the library to preserve card IDs.
 
-[Check the loaded catalogue](Scripts/Diagnostics/README.md) to verify registration after a save loads. For an in-game check, preview the cards in Vice Auto Customs, buy a style, change the body paint and reload the save. Run game tests only with a disposable copy of a profile.
+The [catalogue diagnostics and instructions on GitHub](https://github.com/drdredd007/VinylStudio/blob/main/Scripts/Diagnostics/README.md) explain how to verify registration after a save loads. For an in-game check, preview the cards in Vice Auto Customs, buy a style, change the body paint and reload the save. Run game tests only with a disposable copy of a profile.
 
 ## Offline body part checks
 

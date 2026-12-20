@@ -15,6 +15,18 @@ $owned = @(
 foreach ($name in $owned + 'VinylStudio.dll') {
     if (!(Test-Path -LiteralPath (Join-Path $root $name) -PathType Leaf)) { throw "Missing $name" }
 }
+# Readers may open these guides from the extracted package without a source checkout.
+foreach ($name in $owned | Where-Object { $_ -like '*.md' }) {
+    $file = Join-Path $root $name
+    foreach ($link in [regex]::Matches([IO.File]::ReadAllText($file), '\]\(([^)]+)\)')) {
+        $relative = $link.Groups[1].Value.Split('#')[0]
+        if (!$relative -or $relative -match '^https://') { continue }
+        $path = [IO.Path]::GetFullPath($relative, (Split-Path -Parent $file))
+        if ([IO.Path]::GetRelativePath($root, $path).Replace('\','/') -cnotin $owned) {
+            throw "Missing package link in $name -> $relative"
+        }
+    }
+}
 $hashes = foreach ($file in (Get-ChildItem -LiteralPath $root -Force -Recurse | Sort-Object FullName)) {
     $name = [IO.Path]::GetRelativePath($root, $file.FullName).Replace('\','/')
     if ($file.Attributes.HasFlag([IO.FileAttributes]::ReparsePoint)) { throw "Link in package: $name" }
