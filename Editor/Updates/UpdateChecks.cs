@@ -77,6 +77,21 @@ internal static class UpdateChecks
         }
         await Reject(()=>Task.Run(()=>EditorPackage.Unpack(bad,Path.Combine(dir,"invalid"),release,default)),"invalid ZIP path");
         Check(!File.Exists(Path.Combine(dir,"escape.dll")),"Archive escaped its folder");
+        // Simulate the short lock left by a terminating editor during rollback.
+        var live=Path.Combine(dir,"locked.exe");
+        var backup=Path.Combine(dir,"restore.tmp");
+        File.WriteAllText(live,"new");
+        File.WriteAllText(backup,"old");
+        int attempts=0;
+        using(var reader=File.OpenRead(live)){
+            EditorUpdate.WhenWritable(()=>{
+                attempts++;
+                try{File.Move(backup,live,true);}
+                finally{reader.Dispose();}
+            });
+        }
+        Check(attempts==2 && File.ReadAllText(live)=="old","Rollback under temporary lock");
+        Console.WriteLine("Restored the original file after a temporary Windows lock.");
         var old=JsonSerializer.Deserialize<Installation>("""{"game":"a","vodka":"b","language":"ru"}""",Design.Json)!;
         Check(old.CheckUpdates,"Old settings default");
         var saved=JsonSerializer.Serialize(old with{CheckUpdates=false},Design.Json);

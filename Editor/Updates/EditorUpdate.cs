@@ -65,6 +65,22 @@ internal sealed class EditorUpdate
         }catch(IOException){}catch(UnauthorizedAccessException){}
     }
 
+    // Windows may keep the executable mapped briefly even after the process has exited.
+    // Retry only transient file access errors, never validation failures or the launch.
+    internal static void WhenWritable(Action change)
+    {
+        var elapsed=Stopwatch.StartNew();
+        int delay=50;
+        while(true){
+            try{change();return;}
+            catch(Exception e) when(e is IOException or UnauthorizedAccessException &&
+                (e.HResult&0xffff) is 5 or 32 or 33 or 1224 && elapsed.ElapsedMilliseconds<8000){
+                Thread.Sleep(delay);
+                delay=Math.Min(delay*2,500);
+            }
+        }
+    }
+
     internal void Apply(string before,string after,Action restart)
     {
         EditorPackage.Ordinary(Folder);
@@ -85,12 +101,12 @@ internal sealed class EditorUpdate
                 var dir=Path.GetDirectoryName(file)!;
                 EditorPackage.Ordinary(dir);
                 Directory.CreateDirectory(dir);
-                if(oldHash==null)File.Move(next.FilePath(name),file);
-                else {
+                WhenWritable(()=>{
+                    if(oldHash==null){File.Move(next.FilePath(name),file);return;}
                     if(EditorPackage.Hash(file)!=oldHash)throw new IOException(name);
                     if(newHash==null)File.Delete(file);
                     else File.Replace(next.FilePath(name),file,null);
-                }
+                });
                 changed.Push(name);
             }
             _=new EditorPackage(Root,expected:after);
@@ -103,14 +119,16 @@ internal sealed class EditorUpdate
                     EditorPackage.Ordinary(Path.GetDirectoryName(file)!);
                     EditorPackage.Ordinary(file);
                     if(!original.Files.ContainsKey(name)){
-                        if(EditorPackage.Hash(file)==next.Files[name])File.Delete(file);
-                        else errors.Add(name);
+                        WhenWritable(()=>{
+                            if(EditorPackage.Hash(file)!=next.Files[name])throw new IOException(name);
+                            File.Delete(file);
+                        });
                     }else{
-                        var temp=Path.Combine(Folder,Guid.NewGuid().ToString("N")+".tmp");
+                        var temp=Path.Combine(Folder,Path.GetRandomFileName());
                         File.Copy(backup.FilePath(name),temp);
-                        try{File.Move(temp,file,true);}finally{File.Delete(temp);}
+                        try{WhenWritable(()=>File.Move(temp,file,true));}finally{File.Delete(temp);}
                     }
-                }catch(Exception){errors.Add(name);}
+                }catch(Exception e){errors.Add($"{name} (0x{e.HResult:X8})");}
             }
             if(errors.Count!=0)throw new IOException(T("Не удалось вернуть файлы. ","Could not restore files. ")+string.Join(", ",errors),failure);
             _=new EditorPackage(Root,expected:before);
