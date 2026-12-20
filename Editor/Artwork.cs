@@ -15,10 +15,11 @@ public sealed class Sprite
     {
         using var s=new MemoryStream(b,false);
         var decoder=BitmapDecoder.Create(s,BitmapCreateOptions.IgnoreColorProfile,BitmapCacheOption.OnDemand);
+        // Projects only embed portable assets, regardless of the source image type.
         if(decoder is not PngBitmapDecoder && decoder is not JpegBitmapDecoder)
-            throw new InvalidDataException(T("Выбери PNG или JPEG.","Select a PNG or JPEG file."));
+            throw new InvalidDataException(T("Некорректное изображение в проекте.","Invalid embedded project image."));
         var f=decoder.Frames[0];
-        if(f.PixelHeight<=0||f.PixelWidth<=0||f.PixelHeight>8192||f.PixelWidth>8192||(long)f.PixelHeight*f.PixelWidth>26000000)
+        if(!ImageImport.ValidSize(f.PixelWidth,f.PixelHeight))
             throw new InvalidDataException(T("Максимум 26 Мп и 8192 пикселя по одной стороне.","Images can be up to 26 MP and 8192 pixels per side."));
         return(f.PixelWidth,f.PixelHeight);
     }
@@ -29,7 +30,7 @@ public sealed class Sprite
         var img=new BitmapImage();img.BeginInit();
         img.StreamSource=s;img.CacheOption=BitmapCacheOption.OnLoad;
         img.CreateOptions=BitmapCreateOptions.IgnoreColorProfile;
-        if(Math.Max(w,h)>2048){if(w>=h)img.DecodePixelWidth=2048;else img.DecodePixelHeight=2048;}
+        if(Math.Max(w,h)>ImageImport.MaxSide){if(w>=h)img.DecodePixelWidth=ImageImport.MaxSide;else img.DecodePixelHeight=ImageImport.MaxSide;}
         img.EndInit();img.Freeze();return new(img);
     }
     public static Sprite FromText(Decal d)

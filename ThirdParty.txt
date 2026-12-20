@@ -1,6 +1,8 @@
 Vinyl Studio — Windows
 
 Uses Microsoft .NET Desktop Runtime 10 (WPF), Rust and the following components.
+Image import uses Magick.NET-Q8-x64 15.1.2 (Apache-2.0). The Windows package includes
+the upstream notices for Magick.NET, ImageMagick and the bundled image codecs in this file.
 OpenRage or-io, or-kraken, or-io-macros 0.2.0 — MIT. Copyright (c) 2026 OpenRage contributors.
 See OpenRage-LICENSE.txt for the license text.
 The OpenRage reader is built with a local, optional compression cache and the existing read-only mod helpers.

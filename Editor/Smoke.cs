@@ -7,6 +7,7 @@ internal static class Smoke
     // CI only. Never start or load an installed title or launcher.
     internal static void Run(string root)
     {
+        ImageChecks.Smoke(root).GetAwaiter().GetResult();
         UpdateChecks.Smoke(root).GetAwaiter().GetResult();
         var choice=new PartPaint("spoiler_02","spoiler",PartFinish.Solid,"#1A473B");
         var tuned=Design.Sample();tuned.Parts.Add(choice);

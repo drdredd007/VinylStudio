@@ -186,11 +186,7 @@ public sealed class Design
         if(stream.ReadByte()!=-1)throw new InvalidDataException(T("Повреждённое вложение.","Damaged attachment."));
         return bytes;
     }
-    public static byte[] ReadAsset(string file)
-    {
-       if(new FileInfo(file).Length>20<<20)throw new InvalidDataException(T("Один файл может занимать до 20 МБ.","Each file can be up to 20 MB."));
-       return File.ReadAllBytes(file);
-    }
+    internal const int ImageBytes=20<<20;
     public static Design Load(string file)
     {
         using var zip=ZipFile.OpenRead(file);
@@ -203,7 +199,7 @@ public sealed class Design
         var doc=JsonSerializer.Deserialize<Design>(Read("design.json",1<<20),Json)??throw new InvalidDataException(T("Пустой проект.","Empty project."));
         doc.Validate();
         foreach(var k in doc.Layers.Select(x=>x.Asset).Where(x=>x.Length>0).Distinct()){
-           var b=Read("media/"+k,20<<20);Sprite.ValidateImage(b);doc.Assets.Add(k,b);
+           var b=Read("media/"+k,ImageBytes);Sprite.ValidateImage(b);doc.Assets.Add(k,b);
         }
         return doc;
     }

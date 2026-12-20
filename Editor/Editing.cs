@@ -103,25 +103,54 @@ public partial class MainWindow
        Remember();var d=Current.Copy();d.X=Math.Min(300,d.X+2);d.Y=Math.Min(300,d.Y+2);
        doc.Layers.Insert(++selected,d);RefreshLayers();RefreshProperties();RequestDraw();
     }
-    void AddLayer(Shape kind,string? filename=null)
+    string[] PickImages()
     {
-        CloseParts();
+       var open=new OpenFileDialog{Title=T("Добавить рисунок","Add image"),Multiselect=true,Filter=ImageImport.Filter};
+#if QA
+       if(testPicker!=null)return testPicker(open);
+#endif
+       return open.ShowDialog(this)==true?open.FileNames:[];
+    }
+
+    async Task ImportImages(string[]? files=null)
+    {
        if(vehicle==null||busy)return;
+       files??=PickImages();
+       if(files.Length==0)return;
+       var failures=new List<string>();
+       try{
+          foreach(var path in files){
+             if(doc.Layers.Count>=Design.Limit){failures.Add(T("Максимум 80 слоёв.","Up to 80 layers allowed."));break;}
+             SetBusy(true,T("Импорт изображения","Importing image"),Path.GetFileName(path));
+             try{
+                var image=await ImageImport.Read(path);
+                AddLayer(Shape.Image,image);
+             }catch(Exception e){failures.Add(Path.GetFileName(path)+" · "+e.GetBaseException().Message);}
+          }
+       }finally{SetBusy(false);}
+       if(failures.Count!=0){
+          string message=string.Join("\n",failures.Take(4));
+          if(failures.Count>4)message+=T("\nДругие ошибки · ","\nAdditional errors · ")+(failures.Count-4);
+#if QA
+          if(testPicker!=null){testImportError=message;return;}
+#endif
+          Error(new InvalidDataException(message));
+       }
+    }
+
+    void AddLayer(Shape kind,ImageImport? image=null)
+    {
+       if(vehicle==null||(busy&&image==null))return;
+       CloseParts();
        if(doc.Layers.Count>=Design.Limit){Tell(T("Максимум 80 слоёв.","Up to 80 layers allowed."),true);return;}
        try{
           Plane side=orientation switch{"Top"=>Plane.Top,"Front"=>Plane.Hood,"Rear"=>Plane.Tail,"UV"=>Plane.Atlas,_=>Plane.Sides};
           var d=new Decal{Shape=kind,Plane=side,Y=side==Plane.Sides?64:50,Color="#FF5929"};
-          byte[]? asset=null;
+          byte[]? asset=image?.Bytes;
           double aspect=1;
           if(kind==Shape.Text){d.Text="RACING";d.Color="#FFFFFF";aspect=4;d.Width=24;}
-          if(kind==Shape.Image){
-             if(filename==null){
-                var open=new OpenFileDialog{Title=T("Добавить рисунок","Add image"),Filter=T("Изображения|*.png;*.jpg;*.jpeg","Images|*.png;*.jpg;*.jpeg")};
-                if(open.ShowDialog(this)!=true)return;
-                filename=open.FileName;
-             }
-             asset=Design.ReadAsset(filename);var(w,h)=Sprite.ValidateImage(asset);
-             aspect=(double)w/h;d.Width=26;d.Asset=Design.NewId();d.Color="#EFF2F6";d.Name=Path.GetFileNameWithoutExtension(filename);
+          if(image!=null){
+             aspect=(double)image.Width/image.Height;d.Width=26;d.Asset=Design.NewId();d.Color="#EFF2F6";d.Name=image.Name;
              if(d.Name.Length>72)d.Name=d.Name[..72];
           }
           if(kind==Shape.Slash){d.Width=8;d.Height=115;d.Angle=-24;}
@@ -139,13 +168,19 @@ public partial class MainWindow
           selected=doc.Layers.Count;doc.Layers.Add(d);
           RefreshLayers();RefreshProperties();RequestDraw();
           if(kind==Shape.Text){Words.Focus();Words.SelectAll();}
-       }catch(Exception e){Error(e);}
+       }catch(Exception e) when(image==null){Error(e);}
     }
-    void HandleDrop(object sender,DragEventArgs e)
+    async void HandleDrop(object sender,DragEventArgs e)
     {
-       if(busy||e.Data.GetData(DataFormats.FileDrop) is not string[] paths||paths.Length==0)return;
-       if(paths.Length==1&&paths[0].EndsWith(".vinyl",StringComparison.OrdinalIgnoreCase)){_=Open(paths[0]);return;}
-       foreach(string p in paths.Where(p=>new[]{".jpg",".jpeg",".png"}.Contains(Path.GetExtension(p).ToLowerInvariant())))AddLayer(Shape.Image,p);
+       if(busy||!e.Data.GetDataPresent(DataFormats.FileDrop))return;
+       e.Handled=true;
+       await DropFiles(e.Data);
+    }
+    async Task DropFiles(IDataObject data)
+    {
+       if(data.GetData(DataFormats.FileDrop) is not string[] paths||paths.Length==0)return;
+       if(paths.Length==1&&paths[0].EndsWith(".vinyl",StringComparison.OrdinalIgnoreCase)){await Open(paths[0]);return;}
+       await ImportImages(paths);
     }
 
     Camera camera=new(26,15,1);

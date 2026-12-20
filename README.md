@@ -4,17 +4,19 @@
 
 Vinyl Studio is a Windows x64 livery editor. Design on a 3D vehicle from your own game installation, save an editable project and add it as a style in **Customizable Liveries**. Transparent areas let the body colour you choose in the workshop show through.
 
-[Find your livery in the game](#find-your-design-in-the-workshop) · [Keyboard and mouse](#controls) · [Update the editor](#update-the-editor) · [Troubleshooting](#troubleshooting)
+[Import artwork](#import-artwork) · [Find your livery in the game](#find-your-design-in-the-workshop) · [Keyboard and mouse](#controls) · [Update the editor](#update-the-editor) · [Troubleshooting](#troubleshooting)
 
 ## Quick start
 
-1. Download [Vinyl Studio v1.3.0 for Windows x64](https://github.com/drdredd007/VinylStudio/releases/download/v1.3.0/VinylStudio-v1.3.0-windows-x64.zip). If you are upgrading from v1.2.1, [back up your work](#what-to-keep) before continuing.
+Already using v1.3.0? Go to **Settings → Check for updates → Update and restart**. The new importer only needs an editor update. Keep your existing Vodka integration.
+
+1. Download [Vinyl Studio v1.3.1 for Windows x64](https://github.com/drdredd007/VinylStudio/releases/download/v1.3.1/VinylStudio-v1.3.1-windows-x64.zip). If you are upgrading from v1.2.1, [back up your work](#what-to-keep) before continuing.
 2. Extract the whole archive into a writable folder outside the game. Run **VinylStudio.exe** and choose your **Game** folder. For in-game use, also select the main **Vodka 0.7.2** folder.
 3. With the game and launcher closed, click the Vodka indicator at the top right and choose **Install**. Existing users should [back up and migrate](#backup-and-migration) first.
 4. Choose a car. Press **Ctrl+N**, give the project a name, add a stripe or text and press **Ctrl+S**. Try the [Comet Retro walkthrough](#make-a-comet-retro-livery) below.
 5. Choose **Add to game → Build mod**. After **Mod ready**, launch the game through Vodka. Take that car to **Vice Auto Customs → Appearance → Customizable Liveries → Vinyl Studio**. Press **↑ / ↓** within the series to choose your design.
 
-The [v1.3.0 release notes](https://github.com/drdredd007/VinylStudio/releases/tag/v1.3.0) cover the new integration. You can compare the ZIP's SHA-256 with the [published checksum](https://github.com/drdredd007/VinylStudio/releases/download/v1.3.0/VinylStudio-v1.3.0-windows-x64.zip.sha256) before extracting it. The [v1.2.1 package](https://github.com/drdredd007/VinylStudio/releases/tag/v1.2.1) remains available for rollback with your matching library backup.
+The [v1.3.1 release notes](https://github.com/drdredd007/VinylStudio/releases/tag/v1.3.1) cover image import and compatibility. The portable ZIP includes the .NET Desktop Runtime and image codecs. You can compare its SHA-256 with the [published checksum](https://github.com/drdredd007/VinylStudio/releases/download/v1.3.1/VinylStudio-v1.3.1-windows-x64.zip.sha256) before extracting it. Previous releases [v1.3.0](https://github.com/drdredd007/VinylStudio/releases/tag/v1.3.0) and [v1.2.1](https://github.com/drdredd007/VinylStudio/releases/tag/v1.2.1) remain available for rollback with a matching library backup.
 
 ## Set up the editor
 
@@ -114,7 +116,18 @@ A camera button changes the view. **Projection** on the right chooses the surfac
 | **Wrap** | A band around the body. Check the roof, rear and both sides for unexpected coverage. |
 | **UV atlas** | A flat texture made for this exact model. Press **F1 → UV template PNG** to get a guide. Add the finished PNG via **Image**, then choose **Fit to UV atlas**. |
 
-Use **Image** or drop a PNG or JPEG onto the editor. For transparent edges choose PNG. Select **Shapes** for rectangles, ellipses, chevrons, stars and rings. Use the eye beside a layer to hide it and the layer arrows to change the stacking order. Use **My mods → Sample** to open the built-in **Apex 73** example with 11 editable layers.
+Select **Shapes** for rectangles, ellipses, chevrons, stars and rings. Use the eye beside a layer to hide it and the layer arrows to change the stacking order. Use **My mods → Sample** to open the built-in **Apex 73** example with 11 editable layers.
+
+### Import artwork
+
+Use **v1.3.1 or later** for the expanded importer. Earlier versions accept PNG and JPEG.
+
+Click **Image** to select one or several files, or drop them into the editor. Each file becomes a separate layer. If a file is missing from the picker, switch to **All files**. The editor checks the contents first, so an AVIF downloaded as `.png` can be used as it is. Keep the correct extension for formats with no identifying header, such as older TGA files.
+
+- Common formats include PNG, JPEG, WebP, AVIF, GIF, BMP, TIFF, SVG, SVGZ, PSD, TGA, DDS, ICO, JPEG XL and JPEG 2000. HEIC and some camera formats can require additional Windows imaging codecs. Some containers and compression variants may be unsupported.
+- Animation and multipage files use the first frame or page. Layered artwork is imported as a single image. Save a composite preview in PSD, Krita or OpenRaster files. Embed linked images in SVGs before importing. SVGs are rendered at up to 2048 pixels on their longest side.
+- Images are embedded in the `.vinyl` project as PNG or JPEG. The original files stay untouched. You can reopen the project on another PC without the source images. For cutouts, use a source with transparency.
+- Each input file can be up to 20 MB, 26 megapixels and 8192 pixels per side. Embedded images together can take up to 48 MB. If a file fails, other selected images still load. Export a flattened PNG with transparency from your graphics editor as a fallback.
 
 ### Controls
 
@@ -155,7 +168,7 @@ Back up the **entire** `Vodka/mods/VinylStudio` folder, the matching `Vodka/mods
 
 ### Move from an older integration
 
-1. Extract the v1.3.0 ZIP into a fresh folder. In **Settings**, choose the main Vodka folder. A legacy `CometCore` subfolder cannot host the new integration.
+1. Extract the v1.3.1 ZIP into a fresh folder. In **Settings**, choose the main Vodka folder. A legacy `CometCore` subfolder cannot host the new integration.
 2. If offered, choose **Switch to ASI** in the Vodka panel. For a recognised VinylHost setup the editor backs up the launcher configuration and restores its executable path to `vodka.exe`. It disables the old set and keeps the source projects. The migration backups in `mods/VinylStudio` can include `launcher-config.before-native.json` and `legacy-active.txt`.
 3. Open **My mods → Migrate designs** when offered. Earlier replacement designs become separate cards. Review their titles after migration. Purchases tied to the old product IDs do not transfer.
 4. Restart the game through Vodka. Check each style in the workshop before discarding your backup.

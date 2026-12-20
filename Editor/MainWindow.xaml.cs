@@ -46,7 +46,11 @@ public partial class MainWindow:Window
           stack.Children.Add(new TextBlock{Text=icon,FontFamily=new FontFamily("Segoe MDL2 Assets"),Foreground=Brush("#D3FA63"),Margin=new Thickness(0,0,7,0)});
           stack.Children.Add(new TextBlock{Text=label});
           var button=new Button{Content=stack,Margin=new Thickness(3),Padding=new Thickness(8,7,7,7),HorizontalContentAlignment=HorizontalAlignment.Center};
-          button.Click+=(_,_)=>{if(kind==Shape.Box)ShowShapes(button);else AddLayer(kind);};AddButtons.Children.Add(button);
+          button.Click+=async (_,_)=>{
+              if(kind==Shape.Box)ShowShapes(button);
+              else if(kind==Shape.Image)await ImportImages();
+              else AddLayer(kind);
+          };AddButtons.Children.Add(button);
        }
        foreach(var item in Params)ParamRow(item.title,item.key,item.min,item.max);
        foreach(var s in Swatches)Swatch(LayerSwatches,s,false);

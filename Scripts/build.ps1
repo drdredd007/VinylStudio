@@ -68,7 +68,7 @@ try {
     $package = Join-Path $work 'package\VinylStudio'
     dotnet publish $csproj @dotnetArgs --artifacts-path "$work\editor-build" -o $package
     if ($LASTEXITCODE) { throw 'Editor build failed' }
-    foreach ($file in @($native, 'README.md', 'README.ru.md', 'BUILD.md', 'ThirdParty.txt', 'Docs/OpenRage-LICENSE.txt')) {
+    foreach ($file in @($native, 'README.md', 'README.ru.md', 'BUILD.md', 'Docs/OpenRage-LICENSE.txt')) {
         Copy-Item -LiteralPath $file -Destination $package -Force
     }
     $docs=New-Item -ItemType Directory -Path "$package\Docs" -Force

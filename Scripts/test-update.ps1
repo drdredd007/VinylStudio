@@ -19,7 +19,7 @@ if ($LASTEXITCODE) {throw 'Update fixture build failed'}
 
 function Complete-EditorFixture([string]$dir) {
     Copy-Item -LiteralPath $Bridge -Destination "$dir\VinylBridge.exe"
-    foreach ($name in 'README.md','README.ru.md','BUILD.md','ThirdParty.txt','Docs\OpenRage-LICENSE.txt') {
+    foreach ($name in 'README.md','README.ru.md','BUILD.md','Docs\OpenRage-LICENSE.txt') {
         Copy-Item -LiteralPath (Join-Path $root $name) -Destination $dir
     }
     $null=New-Item -ItemType Directory -Path "$dir\Docs"

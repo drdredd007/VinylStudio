@@ -12,7 +12,8 @@ The output is `work/package/VinylStudio`. Omit `-SelfContained` for a smaller pa
 
 - `Scripts/prepare.py` fetches the pinned OpenRage revision from GitHub. It checks every required file against `Scripts/openrage.sha256`. Alternatively pass `-OpenRage <folder>` with a clean checkout of that revision.
 - The script stages the reader in `work/reader`, adds two read-only accessors, an in-memory PSO checksum helper and a compression cache. No changes are made to the supplied checkout. `Cargo.lock` pins the library graph.
-- After the first complete build, `-Offline` reuses verified OpenRage inputs and the Cargo cache. The appropriate .NET runtime packs must also be available for the selected publish mode.
+- The editor pins [Magick.NET-Q8-x64](https://www.nuget.org/packages/Magick.NET-Q8-x64/15.1.2) for local image import. Publish copies the native library and notices into the Windows package. No standalone ImageMagick installation is required.
+- After the first complete build, `-Offline` reuses verified OpenRage inputs and the Cargo and NuGet caches. The appropriate .NET runtime packs must also be available for the selected publish mode.
 - Rust tests and a QA-only editor build exercise the catalogue, project serialization and first-run path handling with temporary fixtures. Only the production editor is packaged. Neither CI nor the tests require a game or a launcher.
 - `work/` is disposable build output. Never use it to store user projects. Keep the release output clean, as previous publish files can interfere with packaging.
 

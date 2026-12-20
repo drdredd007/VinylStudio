@@ -160,7 +160,7 @@ public partial class MainWindow
       string source=Path.Combine(root,"art.png");
       if(!File.Exists(source))return;
       await LoadDesign(new Design{Name="SAMURAI",Code="cometretro",Base="#A8B1B6"},null);
-      AddLayer(Shape.Image,source);
+      await ImportImages([source]);
       FitAtlasClick(this,new RoutedEventArgs());doc.Layers[^1].Name="SAMURAI  ·  Comet Retro";Refresh();
       doc.Save(Path.Combine(root,"SAMURAI.vinyl"));
       await Shot(root,"samurai",1472,856);
@@ -266,6 +266,7 @@ public partial class MainWindow
        if(mode=="parts-upgrade"){await CheckPartUpgrade(root,Log);dirty=false;Log("PASS");return;}
        if(mode=="models"){await ModelChecks(root,Log);dirty=false;Log("PASS");return;}
        if(mode=="tools"){await ToolChecks(root,Log);dirty=false;Log("PASS");return;}
+       if(mode=="images"){await ImageLayerChecks(root,Log);dirty=false;Log("PASS");return;}
        var mesh=vehicle!;
        var ink=new Artwork(doc,mesh,sprites);
        var fresh=await Task.Run(()=>Atlas.Png(mesh,ink));
@@ -287,7 +288,7 @@ public partial class MainWindow
        Expect(reloaded.Layers.Count==doc.Layers.Count,"Project load");
        Expect(JsonSerializer.Serialize(doc)==JsonSerializer.Serialize(reloaded),"Roundtrip");
        Log("editable project roundtrip passed");
-       AddLayer(Shape.Image,Path.Combine(root,"baked.png"));
+       await ImportImages([Path.Combine(root,"baked.png")]);
        FitAtlasClick(this,new RoutedEventArgs());
        var multiPath=Path.Combine(root,"image.vinyl");doc.Save(multiPath);
        var imageDesign=Design.Load(multiPath);

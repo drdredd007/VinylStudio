@@ -4,6 +4,7 @@ public sealed class App:Application
 {
     [STAThread] public static int Main(string[] args)
     {
+       if(args.FirstOrDefault()=="--decode-artwork")return ImageDecoder.Run(args);
        if(args.FirstOrDefault()=="--apply-update")return EditorUpdate.RunWorker(args);
        System.Windows.Media.RenderOptions.ProcessRenderMode=System.Windows.Interop.RenderMode.SoftwareOnly;
 #if QA

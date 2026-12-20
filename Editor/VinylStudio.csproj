@@ -12,7 +12,7 @@
     <Product>Vinyl Studio</Product>
     <Description>Customizable livery editor for Windows</Description>
     <!-- A tagged build sets Version from its release tag in Scripts/build.ps1. -->
-    <Version>1.3.0</Version>
+    <Version>1.3.1</Version>
     <DebugType>none</DebugType>
     <Deterministic>true</Deterministic>
     <NuGetAudit>false</NuGetAudit>
@@ -22,8 +22,14 @@
     <VinylNative Condition="'$(VinylNative)' == ''">../work/cargo/release/VinylStudio.asi</VinylNative>
   </PropertyGroup>
   <ItemGroup>
+    <PackageReference Include="Magick.NET-Q8-x64" Version="[15.1.2]" GeneratePathProperty="true" />
     <EmbeddedResource Include="$(VinylNative)" LogicalName="VinylStudio.asi" />
     <RuntimeHostConfigurationOption Include="Switch.System.Windows.Media.ShouldRenderEvenWhenNoDisplayDevicesAreAvailable" Value="true" />
     <RuntimeHostConfigurationOption Include="Switch.System.Windows.Media.ShouldNotRenderInNonInteractiveWindowStation" Value="false" />
   </ItemGroup>
+  <!-- Keep notices in the file understood by the existing updater. -->
+  <Target Name="PublishNotices" AfterTargets="Publish">
+    <Copy SourceFiles="$(PkgMagick_NET-Q8-x64)/Notice.txt" DestinationFiles="$(PublishDir)ThirdParty.txt" />
+    <WriteLinesToFile File="$(PublishDir)ThirdParty.txt" Lines="$([MSBuild]::Escape($([System.IO.File]::ReadAllText('$(MSBuildProjectDirectory)/../ThirdParty.txt'))))" />
+  </Target>
 </Project>
