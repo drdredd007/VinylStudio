@@ -8,13 +8,13 @@ Vinyl Studio is a Windows x64 livery editor. Design on a 3D vehicle from your ow
 
 ## Quick start
 
-1. Sign in to GitHub. Open the [Windows builds on main](https://github.com/drdredd007/VinylStudio/actions/workflows/build.yml?query=branch%3Amain), select the latest successful run and download **VinylStudio-windows-x64** under **Artifacts**.
+1. Download [Vinyl Studio v1.3.0 for Windows x64](https://github.com/drdredd007/VinylStudio/releases/download/v1.3.0/VinylStudio-v1.3.0-windows-x64.zip). If you are upgrading from v1.2.1, [back up your work](#what-to-keep) before continuing.
 2. Extract the whole archive into a writable folder outside the game. Run **VinylStudio.exe** and choose your **Game** folder. For in-game use, also select the main **Vodka 0.7.2** folder.
 3. With the game and launcher closed, click the Vodka indicator at the top right and choose **Install**. Existing users should [back up and migrate](#backup-and-migration) first.
 4. Choose a car. Press **Ctrl+N**, give the project a name, add a stripe or text and press **Ctrl+S**. Try the [Comet Retro walkthrough](#make-a-comet-retro-livery) below.
 5. Choose **Add to game → Build mod**. After **Mod ready**, launch the game through Vodka. Take that car to **Vice Auto Customs → Appearance → Customizable Liveries → Vinyl Studio**. Press **↑ / ↓** within the series to choose your design.
 
-**Which download?** This guide follows `main`. The [v1.2.1 release](https://github.com/drdredd007/VinylStudio/releases/tag/v1.2.1) uses the older integration and shop workflow. Use the Windows artifact above for the native ASI, the current workshop series and paintable body parts. The workflow keeps artifacts for 30 days. If the artifact has expired, see the [local build instructions](BUILD.md).
+The [v1.3.0 release notes](https://github.com/drdredd007/VinylStudio/releases/tag/v1.3.0) cover the new integration. You can compare the ZIP's SHA-256 with the [published checksum](https://github.com/drdredd007/VinylStudio/releases/download/v1.3.0/VinylStudio-v1.3.0-windows-x64.zip.sha256) before extracting it. The [v1.2.1 package](https://github.com/drdredd007/VinylStudio/releases/tag/v1.2.1) remains available for rollback with your matching library backup.
 
 ## Set up the editor
 
@@ -134,7 +134,7 @@ Finish typing in a field with **Enter** before using the single-key tools. For *
 
 ## Update the editor
 
-The Windows build on `main` includes the updater. If you have the older v1.2.1 release, first [install the current build](#quick-start) in a fresh folder and follow the [migration steps](#backup-and-migration). The updater looks for **stable GitHub Releases**. New commits, test artifacts and prereleases do not trigger it.
+Vinyl Studio includes an updater starting with v1.3.0. If you use v1.2.1, first [download the Windows ZIP](#quick-start) and follow the [migration steps](#backup-and-migration). The updater looks for **stable GitHub Releases**. New commits, test artifacts and prereleases do not trigger it.
 
 1. Click the gear icon. **Settings** shows your version. Click **Check for updates** to check now. **Check for updates at startup** is on by default. Change it and click **Apply** to save that preference. Background checks show a button in the bottom bar only when a newer stable build is available. You can keep editing offline.
 2. Compare the installed and available versions. Click **What's new** to read the release notes. Close other copies of Vinyl Studio before proceeding.
@@ -155,7 +155,7 @@ Back up the **entire** `Vodka/mods/VinylStudio` folder, the matching `Vodka/mods
 
 ### Move from an older integration
 
-1. Extract the current Windows artifact into a fresh folder. In **Settings**, choose the main Vodka folder. A legacy `CometCore` subfolder cannot host the new integration.
+1. Extract the v1.3.0 ZIP into a fresh folder. In **Settings**, choose the main Vodka folder. A legacy `CometCore` subfolder cannot host the new integration.
 2. If offered, choose **Switch to ASI** in the Vodka panel. For a recognised VinylHost setup the editor backs up the launcher configuration and restores its executable path to `vodka.exe`. It disables the old set and keeps the source projects. The migration backups in `mods/VinylStudio` can include `launcher-config.before-native.json` and `legacy-active.txt`.
 3. Open **My mods → Migrate designs** when offered. Earlier replacement designs become separate cards. Review their titles after migration. Purchases tied to the old product IDs do not transfer.
 4. Restart the game through Vodka. Check each style in the workshop before discarding your backup.
