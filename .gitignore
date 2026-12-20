@@ -13,6 +13,7 @@
 !/Native/
 !/Scripts/
 !/Integration/
+!/Plugin/
 !/Tests/
 !/Docs/
 **/target/
@@ -27,6 +28,7 @@
 *.tmp
 *.pdb
 *.dll
+*.asi
 *.exe
 *.bin
 *.vinyl

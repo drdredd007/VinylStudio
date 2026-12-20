@@ -71,6 +71,65 @@ public partial class MainWindow
        }
        foreach(var blob in blobs)output.Write(blob);
    }
+   async Task CheckFleet(string root,Action<string> log)
+   {
+       // The test output owns a separate library. Prepare fifteen old-format
+       // projects, then add a sixteenth with the same path used by the editor.
+       string[] codes=["cometretro","cometretro","buccaneer","infernus2","avarus","zombieb",
+           "manchez","nightblade2","banshee","coquette2","carbonizzare","jugular",
+           "windsor2","gauntlet5","montagnepu","neon"];
+       string legacy=Design.NewId();
+       string source=Path.Combine(store.Folder,"sets",legacy);
+       Expect(Path.GetFullPath(store.Folder)==Path.GetFullPath(Path.Combine(root,"Library"))&&
+           !Path.Exists(store.Folder),"Fleet check requires a fresh, isolated folder");
+       Directory.CreateDirectory(Path.Combine(source,"projects"));
+       Directory.CreateDirectory(Path.Combine(source,"images"));
+       var designs=new List<Design>();
+       var images=new List<byte[]>();
+       for(int i=0;i<codes.Length;i++){
+           var d=Design.Sample();
+           d.Code=codes[i];
+           d.Name=i%2==0?$"Волна {i+1:D2}":$"Sprint {i+1:D2}";
+           d.Description=$"Test {i+1} / {d.Code}";
+           d.Layers[1].Color=i%2==0?"#1669FB":"#EB4721";
+           d.Layers[7].Text=$"{i+1:D2}";
+           d.Mid=store.Find(d.Code).Slots[i==1?1:0].Mid;
+           d.Primary=true;
+           var car=await store.ReadVehicle(d.Code);
+           var artwork=new Artwork(d,car,sprites);
+           var png=await Task.Run(()=>Atlas.Png(car,artwork));
+           designs.Add(d);images.Add(png);
+           if(i<codes.Length-1){
+               d.Save(Path.Combine(source,"projects",d.Id+".vinyl"));
+               File.WriteAllBytes(Path.Combine(source,"images",d.Id+".png"),png);
+           }
+           log($"Baked {i+1} / {codes.Length}   {d.Code}   {png.Length} B");
+       }
+       var works=designs.Take(codes.Length-1).Select(d=>new{d.Id,d.Name,d.Code,d.Mid,d.Primary});
+       File.WriteAllText(Path.Combine(source,"manifest.json"),JsonSerializer.Serialize(new{generation=legacy,works},Design.Json));
+       File.WriteAllText(Path.Combine(source,"ready"),"VINYL1");
+       File.WriteAllText(Path.Combine(store.Folder,"legacy-active.txt"),legacy);
+       File.WriteAllText(Path.Combine(store.Folder,"active.txt"),"off");
+       await store.Publish(designs[^1],images[^1],log);
+       var active=store.Current();
+       var dir=Path.Combine(store.Folder,"sets",active.Generation);
+       Expect(active.Works.Count==codes.Length&&!store.NeedsRebuild(active)&&!Directory.Exists(Path.Combine(dir,"images")),
+           "Incomplete mixed vehicle library");
+       for(int i=0;i<codes.Length;i++){
+           var row=active.Works[i];
+           var d=store.OpenItem(row.Id);
+           Expect(row.Id==designs[i].Id&&row.Token==i&&row.Code==codes[i]&&row.Name==designs[i].Name&&
+               row.Mid==Slot.Separate&&!row.Primary&&d.Description==designs[i].Description&&
+               Design.ReadAtlas(Path.Combine(dir,"projects",row.Id+".vinyl")).SequenceEqual(images[i]),
+               $"Unexpected mixed library record {i} / {row.Code}");
+       }
+       var extra=designs[^1].Copy();
+       extra.Id=Design.NewId();
+       bool rejected=false;
+       try{await store.Publish(extra,images[^1],log);}catch(InvalidOperationException){rejected=true;}
+       Expect(rejected&&active.Generation==store.Current().Generation,"A seventeenth item changed the set");
+       log($"Verified {codes.Length} projects for {codes.Distinct().Count()} vehicles. The previous files and the active set are separate.");
+   }
    async Task AllCars(string root,Action<string> log)
    {
        int ok=0;
@@ -135,16 +194,16 @@ public partial class MainWindow
        Expect(error==""&&col=="#3191AC","Colour "+error);
        InvokeClose("chooser",T("Выбрать","Select"),2);var chosen=Dialogs.ChooseModel(this,store.Cars,doc.Code);
        Expect(error==""&&chosen?.Code==store.Cars[2].Code,"Picker "+error);
-       InvokeClose("confirm",T("Отмена","Cancel"));bool ok=Dialogs.Confirm(this,store,doc,(Slot)Card.SelectedItem);
+       InvokeClose("confirm",T("Отмена","Cancel"));bool ok=Dialogs.Confirm(this,store,doc);
        Expect(error==""&&!ok,"Confirm "+error);
        InvokeClose("help",T("Понятно","Got it"));Dialogs.Help(this);Expect(error=="","Help "+error);
        InvokeClose("library",T("Закрыть","Close"));Dialogs.Library(this,store);Expect(error=="","Library "+error);
        await Settle();
        InvokeClose("connection",T("Закрыть","Close"));Dialogs.IntegrationWindow(this,store.Location,link);Expect(error=="","Integration "+error);
        var real=link;
-       if(real.Build.EndsWith("-vinyl",StringComparison.Ordinal))Expect(real.Ready,"Local reader recognition "+real.Mode);
+       if(real.Ready)Expect(real.Native&&real.Managed&&real.Expanded,"Native ASI recognition "+real.Mode);
        log("Selected runner "+real.Build+" · "+real.Mode);
-       var stock=new LinkStatus(LinkMode.Available,"v0.7.7",T("В этой сборке загрузчик Vinyl Studio не подключён.","Vinyl Studio is not connected to this build."),false,true,true);
+       var stock=new LinkStatus(LinkMode.Available,"v0.7.2",T("В папке модов нет VinylStudio.asi.","VinylStudio.asi is not installed in the mods folder."),CanInstall:true,Native:true);
        ApplyIntegration(stock);RefreshCards();
        await Shot(root,"stock",1100,650);
        Expect(ConnectButton.IsVisible&&!PublishButton.IsEnabled&&TitleBox.ActualWidth>120,"Unlinked header layout");
@@ -163,7 +222,7 @@ public partial class MainWindow
    {
        void Log(string text)=>File.AppendAllText(Path.Combine(root,"report.txt"),text+Environment.NewLine);
        WindowStyle=WindowStyle.None; ResizeMode=ResizeMode.NoResize; WindowStartupLocation=WindowStartupLocation.Manual; ShowInTaskbar=false; ShowActivated=false; Left=-24000;Top=-16000;Opacity=0; Show();
-       if(mode=="setup"){
+       if(mode is "setup" or "updates"){
           string lang=Ui.Language;
           foreach(var locale in new[]{"en","ru"}){
               Ui.Language=locale;
@@ -175,14 +234,36 @@ public partial class MainWindow
               var panel=(FrameworkElement)picker.Content;panel.UpdateLayout();
               Snap(panel,Path.Combine(root,"setup-"+locale+".png"),(int)panel.ActualWidth,(int)panel.ActualHeight);
               picker.Close();
+              if(mode=="updates"){
+                  var preferences=Dialogs.SetupWindow(this,null);
+                  preferences.Opacity=0;preferences.ShowActivated=false;preferences.Show();
+                  await Dispatcher.Yield(DispatcherPriority.ApplicationIdle);
+                  var content=(FrameworkElement)preferences.Content;content.UpdateLayout();
+                  Snap(content,Path.Combine(root,"settings-"+locale+".png"),(int)content.ActualWidth,(int)content.ActualHeight);
+                  preferences.Close();
+                  bool seen=false;
+                  _=Dispatcher.InvokeAsync(()=>{
+                      var window=Application.Current.Windows.OfType<Dialogs>().First(w=>w.IsVisible);
+                      var notice=(FrameworkElement)window.Content;
+                      notice.UpdateLayout();
+                      Snap(notice,Path.Combine(root,"available-"+locale+".png"),(int)window.ActualWidth,(int)window.ActualHeight);
+                      seen=true;window.Close();
+                  },DispatcherPriority.ApplicationIdle);
+                  var sampleRelease=new EditorRelease(new Version(50,1,2),64<<20,null);
+                  Expect(Dialogs.Updates(this,sampleRelease)==null&&seen,"Close update prompt");
+              }
           }
           Ui.Language=lang;
           Log("Setup EN / RU passed");
+          if(mode=="updates"){Log("Update dialogs EN / RU passed");return;}
        }
        await Start(null);
        Log("cars="+store.Cars.Count+" slots="+store.Cars.Sum(c=>c.Slots.Count));
        await Shot(root,"editor");
        Expect(vehicle!=null,"No car");
+       if(mode=="fleet"){await CheckFleet(root,Log);dirty=false;Log("PASS");return;}
+       if(mode is "parts" or "parts-build"){await CheckParts(root,Log,mode=="parts-build");dirty=false;Log("PASS");return;}
+       if(mode=="parts-upgrade"){await CheckPartUpgrade(root,Log);dirty=false;Log("PASS");return;}
        if(mode=="models"){await ModelChecks(root,Log);dirty=false;Log("PASS");return;}
        if(mode=="tools"){await ToolChecks(root,Log);dirty=false;Log("PASS");return;}
        var mesh=vehicle!;
@@ -217,41 +298,83 @@ public partial class MainWindow
        await LoadDesign(reloaded,path);
        Log("image roundtrip, undo and redo passed");
        MakeIcon(root);
-       if(mode=="full")await CheckPublish(root,fresh,Log);
+       if(mode=="full")await CheckPublish(store,doc,root,fresh,Log);
        if(mode=="cars")await AllCars(root,Log);
        if(mode=="ui")await DialogChecks(root,Log);
        await SampleSamurai(root);
        dirty=false; Log("PASS");
    }
-   async Task CheckPublish(string root,byte[] png,Action<string> log)
+   internal static async Task CheckPublish(Studio store,Design sample,string root,byte[] png,Action<string> log)
    {
-      Expect(doc.Mid==Slot.Separate,"New design should default to a separate card");
-      doc.Mid=store.Find(doc.Code).Slots[0].Mid;
+      Expect(Installation.Inside(root,store.Folder),"Expected an isolated library");
+      var doc=sample.Copy();
+      Expect(doc.Mid==Slot.Separate&&!doc.Primary&&store.Available(doc) is [{IsNew:true}],"Expected only a new card");
+      doc.Description=new string('x',Design.DescriptionLimit+1);
+      try{doc.Validate();throw new Exception("Long description accepted");}catch(InvalidDataException){}
+      doc.Description="Проверка  ·  Gráfico";
       await store.Publish(doc,png,log);
       var first=store.Current();
-      Expect(first.Works.Count==1,"install");
+      Expect(first.NativeVersion==1&&!store.NeedsRebuild(first)&&first.Works is [{Token:0,Primary:false,Mid:Slot.Separate}],"Independent install");
+      var dir=Path.Combine(store.Folder,"sets",first.Generation);
+      var project=Path.Combine(dir,"projects",doc.Id+".vinyl");
+      Expect(!Directory.Exists(Path.Combine(dir,"images"))&&Design.ReadAtlas(project).SequenceEqual(png),"Single-file project");
       var copy=store.OpenItem(doc.Id);
-      copy.Id=Design.NewId();
-      bool blocked=false;
-      try{await store.Publish(copy,png,log);}catch(InvalidOperationException){blocked=true;}
-      Expect(blocked&&store.Current().Generation==first.Generation,"duplicate");
-      store.Choose(copy);Expect(copy.Mid!=doc.Mid,"allocate slot");
+      Expect(copy.Description==doc.Description&&first.Works[0].Description==doc.Description&&copy.Layers.Count==doc.Layers.Count,"Editable metadata");
+      copy.Id=Design.NewId();copy.Mid=store.Find(copy.Code).Slots.First().Mid;copy.Primary=true;
+      Expect(store.Available(copy) is [{IsNew:true}],"Offered a stock replacement");
       copy.Name="Second";
       await store.Publish(copy,png,log);
-      var two=store.Current();Expect(two.Works.Count==2,"2nd design");
-      Expect(two.Works[0].Token==null&&two.Works[1].Token==0,"Mixed compatibility and independent card");
+      var two=store.Current();
+      Expect(two.Works is [{Token:0},{Token:1,Primary:false,Mid:Slot.Separate}]&&!store.OpenItem(copy.Id).Primary,"Stock slot used");
+      store.Choose(copy);
+      Expect(copy.Mid==Slot.Separate&&!copy.Primary,"Stock selection was not normalized");
       copy.Name="Edited";await store.Publish(copy,png,log);
-      Expect(store.Current().Works.Count==2&&store.OpenItem(copy.Id).Name=="Edited"&&store.Current().Works[1].Token==0,"update existing");
+      Expect(store.Current().Works.Count==2&&store.OpenItem(copy.Id).Name=="Edited"&&store.Current().Works[1].Token==1,"Update existing");
       var before=store.Current().Generation;
-      try{await store.Publish(copy,new byte[100],log);throw new Exception("Invalid PNG was accepted");}catch(InvalidOperationException){ }
-      Expect(store.Current().Generation==before,"atomic publish failed");
+      var sets=Path.Combine(store.Folder,"sets");
+      var count=Directory.EnumerateDirectories(sets).Count();
+      try{await store.Publish(copy,new byte[100],log);throw new Exception("Invalid PNG was accepted");}catch(InvalidDataException){}
+      Expect(store.Current().Generation==before&&Directory.EnumerateDirectories(sets).Count()==count,"Failed export left temporary files");
       await store.Remove(copy.Id,log);
-      Expect(store.Current().Works.Single().Id==doc.Id,"remove");
-      store.Rollback();Expect(store.Current().Works.Count==2,"rollback");
+      Expect(store.Current().Works.Single().Id==doc.Id,"Remove");
+      store.Rollback();Expect(store.Current().Works.Count==2,"Rollback");
       store.Rollback();await store.Remove(doc.Id,log);
-      Expect(store.Current().Works.Count==0,"empty library");
-      store.Rollback();Expect(store.Current().Works.Count==1,"restore from empty");
-      log("publish, collision, mixed cards, stable ID, invalid export, removal, rollback and restore passed");
+      Expect(store.Current().Works.Count==0,"Empty library");
+      store.Rollback();Expect(store.Current().Works.Single().Token==0,"Restore from empty");
+      log("Independent cards, editable ZIP, stable ID, failed export, removal, rollback and restore passed");
+
+      // Simulate the layout left by the checked legacy installer. This is
+      // always a disposable directory inside this test's output folder.
+      var migrated=new Studio(store.Location,Path.Combine(root,"legacy-"+Design.NewId()));
+      migrated.Cars.AddRange(store.Cars);
+      var legacy=Design.NewId();
+      var set=Path.Combine(migrated.Folder,"sets",legacy);
+      Directory.CreateDirectory(Path.Combine(set,"projects"));
+      Directory.CreateDirectory(Path.Combine(set,"images"));
+      var original=sample.Copy();
+      original.Name="Legacy %";original.Mid=store.Find(original.Code).Slots.First().Mid;original.Primary=true;
+      var oldPath=Path.Combine(set,"projects",original.Id+".vinyl");
+      original.Save(oldPath);
+      var originalBytes=File.ReadAllBytes(oldPath);
+      var image=Path.Combine(set,"images",original.Id+".png");
+      File.WriteAllBytes(image,png);
+      File.WriteAllText(Path.Combine(set,"manifest.json"),JsonSerializer.Serialize(new{generation=legacy,
+          works=new[]{new{original.Id,original.Name,original.Code,original.Mid,original.Primary}}},Design.Json));
+      File.WriteAllText(Path.Combine(set,"ready"),"VINYL1");
+      File.WriteAllText(Path.Combine(migrated.Folder,"legacy-active.txt"),legacy);
+      File.WriteAllText(Path.Combine(migrated.Folder,"active.txt"),"off");
+      Expect(migrated.NeedsRebuild(migrated.Current())&&migrated.OpenItem(original.Id).Mid==Slot.Separate,"Missing legacy designs");
+      await migrated.Rebuild(log);
+      var upgraded=migrated.Current();
+      Expect(upgraded.NativeVersion==1&&upgraded.Generation!=legacy&&!migrated.NeedsRebuild(upgraded)&&
+          upgraded.Works is [{Token:0,Mid:Slot.Separate,Primary:false}],"Legacy stock migration");
+      Expect(migrated.Current(true).Generation=="off","Legacy set offered for rollback");
+      migrated.Rollback();
+      Expect(migrated.Current().Works.Count==0,"Explicit off reactivated legacy data");
+      migrated.Rollback();
+      Expect(migrated.Current().Generation==upgraded.Generation&&File.ReadAllBytes(oldPath).SequenceEqual(originalBytes)&&
+          File.ReadAllBytes(image).SequenceEqual(png),"Legacy source was altered");
+      log("Legacy project migration, embedded atlas, explicit off and source preservation passed");
    }
 }
 #endif

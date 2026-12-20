@@ -30,6 +30,7 @@ public partial class MainWindow:Window
     public MainWindow(Studio store)
     {
        this.store=store;integration=new Integration(store.Location);InitializeComponent();
+       RefreshUpdateNotice();
        Header.SizeChanged+=(_,_)=>BrandLabel.Visibility=Header.ActualWidth<1240?Visibility.Collapsed:Visibility.Visible;
        CreateTools();
        RefreshIntegration();
@@ -134,7 +135,12 @@ public partial class MainWindow:Window
         SetBusy(true,T("Чтение кузова","Loading body"),store.Find(next.Code).Title);
         try{
             store.Choose(next);
-            var mesh=(doc.Code==next.Code?vehicle:null)??await store.ReadVehicle(next.Code);
+            var body=(doc.Code==next.Code?partPreview?.Body:null)??await store.ReadVehicle(next.Code);
+            var parts=new PartPreview(store,next.Code,body);
+            await parts.Restore(next);
+            var mesh=parts.Compose(next);
+            CloseParts();
+            partPreview=parts;partGroup=next.Parts.FirstOrDefault()?.Group??"spoiler";
             vehicle=mesh;doc=next;path=filename;dirty=edited;selected=doc.Layers.FindLastIndex(d=>d.Text=="73"&&d.Shape==Shape.Text);if(selected<0)selected=doc.Layers.Count-1;
             scene=null;past.Clear();future.Clear();EndGroup();Refresh();
             SetView("3D");
@@ -144,7 +150,9 @@ public partial class MainWindow:Window
     void Refresh()
     {
        syncing=true;
-       TitleBox.Text=doc.Name;BaseColor.Text=doc.Base;SetChip(BaseChip,doc.Base);
+       SyncPartMesh();
+       RefreshParts();
+       TitleBox.Text=doc.Name;DescriptionBox.Text=doc.Description;BaseColor.Text=doc.Base;SetChip(BaseChip,doc.Base);
        var car=store.Find(doc.Code);ModelName.Text=car.Title;ModelName.ToolTip=car.Title+"  ·  "+car.Code;
        CarHeading.Text=car.Title;CarCode.Text=car.Code.ToUpperInvariant();
        RefreshLayers();RefreshProperties();RefreshCards();SyncActions();syncing=false;RequestDraw();
@@ -181,25 +189,20 @@ public partial class MainWindow:Window
     }
     void RefreshCards()
     {
-       bool guard=syncing;syncing=true;
-       var library=store.Current();var options=store.Available(doc);
-       Card.ItemsSource=options;Card.SelectedItem=options.FirstOrDefault(c=>c.Mid==doc.Mid);
+       var library=store.Current();
        bool exists=library.Works.Any(q=>q.Id==doc.Id);
        Counter.Text=library.Works.Count.ToString();
-       if(Card.SelectedItem is Slot s)Card.ToolTip=s.IsNew?
-           T("Собственное название. Штатные рисунки останутся в мастерской.","Your title will appear alongside the stock liveries."):
-           s.Group+"  /  "+s.Name+"    ·    "+s.Mid;
-       bool separate=Card.SelectedItem is Slot {IsNew:true};
-       bool needsV2=!link.Expanded&&(separate||library.Works.Any(q=>q.Token!=null&&q.Id!=doc.Id));
        PublishLabel.Text=exists?T("Обновить мод","Update mod"):T("Добавить в игру","Add to game");
-       PublishButton.IsEnabled=link.Ready&&!needsV2&&store.CanPublish&&Card.SelectedItem!=null&&(exists||library.Works.Count<16);
-       CardInfo.Text=!store.CanPublish?T("Чтобы собрать мод, выбери папку Vodka в настройках.","Select a Vodka folder in Settings to publish a mod."):
-           !link.Ready||needsV2?link.Info:
-           Card.SelectedItem==null?T("Все карточки модели заняты.","All cards for this model are taken."):
-           (library.Works.Count>=16&&!exists)?T("Установлено 16 работ. Освободи одно место в «Мои моды».","16 designs installed. Free up a slot in My mods."):
-           separate?T("Изменяемые окраски. Новый пункт с именем проекта, без замены штатного рисунка.","Customizable Liveries. A new entry with your project name. Stock designs are kept."):
-           T("Изменяемые окраски. Для этой карточки заменится штатный рисунок.","Customizable Liveries. This replaces the original artwork on the selected card.");
-       syncing=guard;
+       bool full=library.Works.Count>=16&&!exists;
+       PublishButton.IsEnabled=link.Ready&&store.CanPublish&&!full;
+       if(partPreview?.Warning(doc) is {} warning){
+           CardInfo.Text=warning;PublishButton.IsEnabled=false;return;
+       }
+       CardInfo.Text=!store.CanPublish?T("Выбери основную папку Vodka в настройках.","Select the main Vodka folder in Settings."):
+           !link.Ready?T("Подключи Vodka на верхней панели, чтобы добавить окраски.","Connect Vodka in the toolbar to add liveries."):
+           store.NeedsRebuild(library)?T("Перенеси прошлые работы в разделе «Мои моды».","Migrate existing designs in My mods."):
+           full?T("Достигнут лимит в 16 работ. Освободи место в разделе «Мои моды».","You have 16 designs. Remove one in My mods to make room."):
+           LiverySection+"\n→ Vinyl Studio   ·   "+T("Стиль ↑ ↓","Style ↑ ↓");
     }
     void SyncActions()
     {
@@ -238,12 +241,8 @@ public partial class MainWindow:Window
     void LayerSelect(object sender,SelectionChangedEventArgs e)
     {
         if(syncing)return;
+        CloseParts();
         selected=LayerList.SelectedItem is Decal d?doc.Layers.IndexOf(d):-1;EndGroup();RefreshProperties();
         if(tool!=EditTool.Pointer)RequestDraw();
-    }
-    void CardChanged(object sender,SelectionChangedEventArgs e)
-    {
-        if(syncing||Card.SelectedItem is not Slot s||s.Mid==doc.Mid)return;
-        Remember();doc.Mid=s.Mid;RefreshCards();
     }
 }

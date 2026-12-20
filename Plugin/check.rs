@@ -1,0 +1,223 @@
+//! QA only. Acts as a small synthetic host; never executes a game or launcher.
+//! Invoked by Scripts/test-native.ps1 in a fresh directory.
+#[allow(dead_code)]
+#[path = "../Native/vf.rs"]
+mod vf;
+
+use std::{
+    env,
+    fs::{self, File},
+    io::{Read, Seek, SeekFrom},
+    os::windows::{
+        ffi::OsStrExt,
+        fs::{FileExt, MetadataExt},
+        io::{AsRawHandle, FromRawHandle},
+    },
+    path::Path,
+    ptr::{null, null_mut},
+};
+use windows_sys::{
+    Wdk::Storage::FileSystem::NtReadFile,
+    Win32::{
+        Foundation::*,
+        Storage::FileSystem::*,
+        System::{IO::*, LibraryLoader::*},
+    },
+    core::w,
+};
+
+const TAG: &str = "VODKA-BUILD-ID:v0.7.2-local-vinyl-qa;";
+const SAMPLE: &str = "abcdef12345678901234567890123456";
+const KINDS: [usize; 4] = [0, 2, 3, 4];
+
+fn fixtures(home: &Path, game: &Path) {
+    // Refuse to touch anything except a brand new fixture beside this QA exe.
+    assert_eq!(game, home.join("fixture"));
+    fs::create_dir(game).unwrap();
+    let folder = home.join("mods/VinylStudio");
+    let set = folder.join("sets").join(SAMPLE);
+    fs::create_dir_all(&set).unwrap();
+    let mut fields = vec![String::from("VINYL2"), SAMPLE.to_string()];
+    fields.resize(10, "-".to_string());
+    for (i, k) in KINDS.into_iter().enumerate() {
+        let src = game.join(vf::TARGETS[k]);
+        fs::create_dir_all(src.parent().unwrap()).unwrap();
+        fs::write(&src, vec![k as u8; 131072]).unwrap();
+        let mut edits = vec![
+            (0, vec![64 + k as u8; 1000]),
+            (91001, vec![68 + k as u8; 50]),
+        ];
+        if k == 2 {
+            edits.push((131072, vec![0x77; 8192]));
+        }
+        vf::build(&set, game, k, edits).unwrap();
+        let data = fs::read(set.join(vf::FRAGMENTS[k])).unwrap();
+        fields[[2, 3, 8, 9][i]] =
+            blake3::Hash::from_bytes(data[data.len() - 32..].try_into().unwrap())
+                .to_hex()
+                .to_string();
+    }
+    fs::write(set.join("ready"), fields.join("\n")).unwrap();
+    fs::write(folder.join("native.txt"), SAMPLE).unwrap();
+    fs::write(game.join("untouched"), vec![83; 131072]).unwrap();
+}
+fn verify_at(f: &mut File, reopened: &File, offset: u64, len: usize, expected: &[u8]) {
+    let mut buf = vec![0xfe; len];
+    let h = f.as_raw_handle();
+    let mut count = 0u32;
+    let check = |tag: &str, buf: &[u8], count: usize| {
+        assert_eq!(count, expected.len(), "{tag} at {offset} size");
+        if buf[..count] != *expected {
+            let mismatch = buf.iter().zip(expected).position(|(a, b)| a != b).unwrap();
+            panic!(
+                "{tag} mismatch at {} actual {} expected {}",
+                offset + mismatch as u64,
+                buf[mismatch],
+                expected[mismatch]
+            );
+        }
+    };
+    f.seek(SeekFrom::Start(offset)).unwrap();
+    assert_ne!(
+        unsafe { ReadFile(h, buf.as_mut_ptr(), len as u32, &mut count, null_mut()) },
+        0
+    );
+    check("ReadFile", &buf, count as usize);
+    assert_eq!(f.stream_position().unwrap(), offset + count as u64);
+    buf.fill(0xfe);
+    let mut overlapped = OVERLAPPED::default();
+    overlapped.Anonymous.Anonymous.Offset = offset as u32;
+    overlapped.Anonymous.Anonymous.OffsetHigh = (offset >> 32) as u32;
+    let proc = unsafe {
+        GetProcAddress(
+            GetModuleHandleW(w!("kernel32.dll")),
+            c"ReadFile".as_ptr().cast(),
+        )
+    }
+    .unwrap();
+    let read: unsafe extern "system" fn(HANDLE, *mut u8, u32, *mut u32, *mut OVERLAPPED) -> i32 =
+        unsafe { std::mem::transmute(proc) };
+    assert_ne!(
+        unsafe { read(h, buf.as_mut_ptr(), len as u32, &mut count, &mut overlapped) },
+        0
+    );
+    check("Resolved ReadFile", &buf, count as usize);
+    buf.fill(0xfe);
+    let mut status = IO_STATUS_BLOCK::default();
+    let code = unsafe {
+        NtReadFile(
+            reopened.as_raw_handle(),
+            null_mut(),
+            None,
+            null(),
+            &mut status,
+            buf.as_mut_ptr().cast(),
+            len as u32,
+            &(offset as i64),
+            null(),
+        )
+    };
+    assert_eq!(code, STATUS_SUCCESS);
+    check("NtReadFile", &buf, status.Information);
+    buf.fill(0xfe);
+    let bytes = reopened.seek_read(&mut buf, offset).unwrap();
+    check("Rust seek_read", &buf, bytes);
+}
+fn main() {
+    let home = env::current_exe().unwrap().parent().unwrap().to_owned();
+    println!("{TAG}");
+    let args: Vec<_> = env::args_os().collect();
+    if args[1] == "fixtures" {
+        fixtures(&home, &home.join("fixture"));
+        return;
+    }
+    assert_eq!(args[1], "run");
+    let game = Path::new(&args[2]).parent().unwrap();
+    let folder = home.join("mods/VinylStudio");
+    let id = fs::read_to_string(folder.join("native.txt")).unwrap();
+    let directory = folder.join("sets").join(id.trim());
+    let skip = args.iter().any(|a| a == "--expect-stock");
+    let mut pending = Vec::new();
+    for k in KINDS {
+        let mut f = File::open(game.join(vf::TARGETS[k])).unwrap();
+        let original = f.metadata().unwrap();
+        let mut samples = Vec::new();
+        let mut size = original.len();
+        if !skip {
+            let layer = vf::Layer::load(&directory, game, k).unwrap();
+            size = layer.len();
+            for (at, n) in layer.test_spans() {
+                for (offset, requested) in
+                    [(at, n), (at.saturating_sub(7), 21), (at + n as u64 - 1, 20)]
+                {
+                    let data_len = (size - offset).min(requested as u64) as usize;
+                    let old_len =
+                        original.len().saturating_sub(offset).min(data_len as u64) as usize;
+                    let mut data = vec![0; data_len];
+                    f.seek(SeekFrom::Start(offset)).unwrap();
+                    f.read_exact(&mut data[..old_len]).unwrap();
+                    layer.apply(offset, &mut data);
+                    samples.push((offset, requested, data));
+                }
+            }
+        } else {
+            let mut data = vec![0; 1024];
+            f.read_exact(&mut data).unwrap();
+            samples.push((0, 1024, data));
+        }
+        pending.push((k, f, original, size, samples));
+    }
+    let file: Vec<u16> = home
+        .join("mods/VinylStudio.asi")
+        .as_os_str()
+        .encode_wide()
+        .chain([0])
+        .collect();
+    assert!(!unsafe { LoadLibraryW(file.as_ptr()) }.is_null());
+    for (k, mut f, original, size, samples) in pending {
+        let handle = f.as_raw_handle();
+        let h = unsafe { ReOpenFile(handle, GENERIC_READ, FILE_SHARE_READ, 0) };
+        assert_ne!(h, INVALID_HANDLE_VALUE);
+        let reopened = unsafe { File::from_raw_handle(h) };
+        let m = reopened.metadata().unwrap();
+        assert_eq!(m.len(), size, "virtual size of {}", vf::TARGETS[k]);
+        assert_eq!(
+            m.last_write_time() == original.last_write_time(),
+            skip,
+            "timestamp of {}",
+            vf::TARGETS[k]
+        );
+        let mut info = BY_HANDLE_FILE_INFORMATION::default();
+        assert_ne!(unsafe { GetFileInformationByHandle(h, &mut info) }, 0);
+        assert_eq!(
+            (info.nFileSizeHigh as u64) << 32 | info.nFileSizeLow as u64,
+            size
+        );
+        let mut standard = FILE_STANDARD_INFO::default();
+        assert_ne!(
+            unsafe {
+                GetFileInformationByHandleEx(
+                    h,
+                    FileStandardInfo,
+                    (&mut standard as *mut FILE_STANDARD_INFO).cast(),
+                    std::mem::size_of_val(&standard) as u32,
+                )
+            },
+            0
+        );
+        assert_eq!(standard.EndOfFile, size as i64);
+        assert_eq!(f.seek(SeekFrom::End(0)).unwrap(), size);
+        for (at, n, want) in &samples {
+            verify_at(&mut f, &reopened, *at, *n, want);
+        }
+        println!(
+            "{} matched {} read cases on four paths",
+            vf::TARGETS[k],
+            samples.len()
+        );
+    }
+    if game == home.join("fixture") {
+        assert_eq!(fs::read(game.join("untouched")).unwrap(), vec![83; 131072]);
+    }
+    println!("PASS");
+}

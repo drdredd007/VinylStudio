@@ -98,17 +98,21 @@ pub(crate) fn publish(game: &Path, out: &Path, works: &mut [Work]) -> Res<()> {
         crate::tr("Проверка каталога мастерской", "Checking workshop index")
     );
     let mut f = File::open(game.join(vf::TARGETS[3]))?;
-    let list = Tables::parse(&mut row(&mut f, &keys, INDEX)?, 2)?;
+    let mut index = row(&mut f, &keys, INDEX)?;
+    let original = index.clone();
+    let mut list = Tables::parse(&mut index, 2)?;
     let mut goods = row(&mut f, &keys, GOODS)?;
     let mut prices = row(&mut f, &keys, PRICES)?;
     let mut flags = row(&mut f, &keys, FLAGS)?;
     let mut shop = File::open(game.join(vf::TARGETS[0]))?;
     let stock = row(&mut shop, &keys, (BASE, GLOBAL, 0x6c515f365f7bdf08))?;
-    card::assign(list.index()?, &[&goods, &prices, &flags, &stock], works)?;
+    let add = card::assign(list.index()?, &[&goods, &prices, &flags, &stock], works)?;
     let cards = cards(works).collect::<Vec<_>>();
     let mut t = Tables::parse(&mut goods, 24)?;
+    list.extend_inventory(&mut index, &mut t, &mut goods, &add, &keys)?;
     t.products(&cards).map_err(|e| format!("Products • {e}"))?;
     t.write(&mut goods)?;
+    tables::inventory::verify_names(&original, &index, &goods, &add, &keys)?;
     let mut t = Tables::parse(&mut prices, 27)?;
     t.prices(&cards).map_err(|e| format!("Prices • {e}"))?;
     t.write(&mut prices)?;
@@ -131,7 +135,7 @@ pub(crate) fn publish(game: &Path, out: &Path, works: &mut [Work]) -> Res<()> {
     }
     let spec = (0, 476, 0x4709429e5ea758d5);
     let mut groups = row(&mut f, &keys, spec)?;
-    super::insert::categories(&mut groups, works, true)
+    super::insert::categories(&mut groups, works, spec.1)
         .map_err(|e| format!("Category 476 • {e}"))?;
     labels.push((spec, groups));
     overlay(game, out, &keys, 4, labels)?;
@@ -147,6 +151,11 @@ pub(crate) fn publish(game: &Path, out: &Path, works: &mut [Work]) -> Res<()> {
         out,
         &keys,
         3,
-        vec![(GOODS, goods), (PRICES, prices), (FLAGS, flags)],
+        vec![
+            (INDEX, index),
+            (GOODS, goods),
+            (PRICES, prices),
+            (FLAGS, flags),
+        ],
     )
 }

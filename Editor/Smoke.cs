@@ -2,11 +2,50 @@
 namespace VinylStudio;
 internal static class Smoke
 {
+    static void Check(bool ok,string note){if(!ok)throw new InvalidOperationException(note);}
+
     // CI only. Never start or load an installed title or launcher.
     internal static void Run(string root)
     {
-        static void Check(bool ok,string note){if(!ok)throw new InvalidOperationException(note);}
-        if(Environment.GetEnvironmentVariable("VINYL_TEST_DRIVER")=="1")Check(Integration.DriverAvailable(),"Editor cannot detect the installed Dokan driver");
+        UpdateChecks.Smoke(root).GetAwaiter().GetResult();
+        var choice=new PartPaint("spoiler_02","spoiler",PartFinish.Solid,"#1A473B");
+        var tuned=Design.Sample();tuned.Parts.Add(choice);
+        var pathWithPart=Path.Combine(root,"Parts.vinyl");
+        tuned.Save(pathWithPart);
+        var savedPart=Design.Load(pathWithPart);
+        Check(savedPart.Version==2&&savedPart.Parts.SequenceEqual([choice]),"Part finish was lost");
+        var independent=tuned.Copy();independent.Parts.Clear();
+        Check(tuned.Parts.Count==1,"Shared part list");
+        independent.Save(pathWithPart);
+        Check(Design.Load(pathWithPart).Version==1,"Stock project compatibility");
+        foreach(PartPaint[] bad in new PartPaint[][]{
+             [choice with{Id="../bad"}],[choice with{Group=""}],[choice with{Color="red"}],
+             [choice with{Finish=(PartFinish)82}],[choice,choice with{Id="spoiler_01"}],
+             [choice,choice with{Group="splitter"}]}){
+            var invalidPart=tuned.Copy();
+            invalidPart.Parts=[..bad];
+            try{invalidPart.Validate();throw new InvalidOperationException("Accepted invalid part or duplicate group");}
+            catch(InvalidDataException){}
+        }
+        // Old v2 and current v2 use the same receipt. Only the latter
+        // contains the inventory entry, even for one separate design.
+        static MemoryStream Story(bool indexed){
+            var s=new MemoryStream();
+            using var w=new BinaryWriter(s,System.Text.Encoding.ASCII,true);
+            w.Write("COMETv1\0"u8);w.Write(3);w.Write(indexed?4:3);
+            w.Write(20_022_508_672L);w.Write(new byte[32]);
+            foreach(long at in new long[]{1,2,3,indexed?16_692_207_616L:0}){
+                if(at==0)break;
+                w.Write(at);w.Write(1);w.Write(new byte[33]);
+            }
+            w.Write(new byte[32]);w.Flush();s.Position=0;return s;
+        }
+        using(var old=Story(false))Check(!Studio.HasInventoryPatch(old),"Legacy story IDs");
+        using(var fresh=Story(true)){
+            Check(Studio.HasInventoryPatch(fresh),"Extended inventory");
+            fresh.Position=0;fresh.SetLength(fresh.Length-1);
+            Check(!Studio.HasInventoryPatch(fresh),"Truncated inventory");
+        }
         var layer=new Decal{Width=12,Height=6};
         new LayerDrag(EditTool.Move,layer.Copy(),new(),new(),1).Apply(layer,new(),new(.25f,-.5f),false);
         Check(layer.X==75&&layer.Y==0,"Move in projected coordinates");
@@ -75,91 +114,7 @@ internal static class Smoke
             Check(JsonSerializer.Serialize(result)==JsonSerializer.Serialize(d),"Lost project data during round trip");
             Check(!Installation.Inside(game,project)&&Installation.Inside(game,Path.Combine(game,"x")),"Directory boundary");
         }
-        // Synthetic headers only. These fixtures contain no instructions.
-        var fake=new byte[4096];
-        fake[0]=0x4d;fake[1]=0x5a;fake[60]=128;
-        fake[128]=0x50;fake[129]=0x45;fake[132]=0x64;fake[133]=0x86;
-        System.Text.Encoding.ASCII.GetBytes("VODKA-BUILD-ID:v0.7.7; LARP_NO_MODS").CopyTo(fake,512);
-        var core=Path.Combine(host,"vodka.exe");
-        var runner=Path.Combine(host,"VinylHost.exe");
-        var configPath=Path.Combine(host,"launcher-config.json");
-        var lib=Path.Combine(host,"mods","VinylStudio");
-        var configData=System.Text.Encoding.UTF8.GetBytes("{  \"paths\":{ \"gameDir\":"+JsonSerializer.Serialize(game)+",\"larpExe\":"+JsonSerializer.Serialize(core)+"},\n \"other\":{\"larpExe\":\"kept\"}, \"unsupported\":[1,2.0], \"shader\":false }");
-        File.WriteAllBytes(core,fake);
-        File.WriteAllBytes(configPath,configData);
-        var hasDriver=false;
-        var link=new Integration(Installation.Check(game,host,"en"),()=>hasDriver);
-        var initial=link.Check();
-        Check(initial.Mode==LinkMode.Available&&initial.CanInstall&&initial.NeedsDriver,"Plain Vodka detection "+initial.Info);
-        try{link.Change(false);throw new Exception("Allowed install without driver");}catch(IOException){}
-        Check(configData.SequenceEqual(File.ReadAllBytes(configPath))&&!File.Exists(runner),"Failed preflight modified launcher");
-        hasDriver=true;
-        File.WriteAllText(runner,"user owned");
-        Check(link.Check().Mode==LinkMode.Invalid,"Foreign payload conflict");
-        try{link.Change(false);throw new Exception("Overwrote foreign runner");}catch(IOException){}
-        Check(File.ReadAllText(runner)=="user owned","Foreign payload changed");File.Delete(runner);
-        link.Change(false);
-        var active=link.Check();
-        Check(active.Mode==LinkMode.Connected&&active.Managed&&active.Ready,"Install "+active.Info);
-        Check(File.ReadAllBytes(core).SequenceEqual(fake),"Stock core was modified");
-        Check(File.ReadAllText(configPath).Contains("\"other\":{\"larpExe\":\"kept\"}"),"Unrelated path changed");
-        File.WriteAllText(Path.Combine(lib,"my-file.txt"),"keep");
-        hasDriver=false;Check(link.Check().Mode==LinkMode.Driver,"Missing driver not detected");hasDriver=true;
-        File.WriteAllText(Path.Combine(lib,"disabled"),"off");
-        Check(link.Check().Mode==LinkMode.Disabled,"Disabled library reported as active");File.Delete(Path.Combine(lib,"disabled"));
-        link.Change(true);
-        Check(configData.SequenceEqual(File.ReadAllBytes(configPath))&&!File.Exists(runner),"Restore exact config");
-        link.Change(false);
-        var expected=System.Text.Encoding.UTF8.GetString(configData).Replace("\"shader\":false","\"shader\":true");
-        File.WriteAllText(configPath,File.ReadAllText(configPath).Replace("\"shader\":false","\"shader\":true"));
-        File.Delete(runner);
-        Check(link.Check().Mode==LinkMode.Repair,"Missing runner not detected");
-        link.Change(false);
-        Check(link.Check().Ready,"Repair failed");
-        link.Change(true);
-        Check(File.ReadAllText(configPath)==expected,"Uninstall reverted another launcher setting");
-        Check(File.ReadAllText(Path.Combine(lib,"my-file.txt"))=="keep","User file changed");
-        Array.Resize(ref fake,5000);
-        System.Text.Encoding.ASCII.GetBytes("Invalid VinylStudio selection | VinylStudio mounted read-only library").CopyTo(fake,4070);
-        File.WriteAllBytes(core,fake);hasDriver=false;
-        Check(link.Check().Mode==LinkMode.BuiltIn&&!link.Check().Expanded&&link.Check().CanInstall,"Previous native reader");
-        Array.Resize(ref fake,6000);
-        System.Text.Encoding.ASCII.GetBytes("VinylStudio extended catalogue v2").CopyTo(fake,5120);
-        File.WriteAllBytes(core,fake);
-        Check(link.Check().Mode==LinkMode.BuiltIn&&link.Check().Expanded&&!link.Check().CanInstall,"Native reader with cards");
-        // A private build may include a companion for a known core. Work only
-        // inside this disposable folder and never execute either application.
-        if(Environment.GetEnvironmentVariable("VINYL_FIXTURE_CORE") is {Length:>0} example){
-            File.Copy(example,core,true);
-            File.WriteAllBytes(configPath,configData);
-            var prior=System.Security.Cryptography.SHA256.HashData(File.ReadAllBytes(core));
-            var status=link.Check();
-            Check(status.CanInstall&&status.Native&&!status.NeedsDriver&&status.Ready&&!status.Expanded,"Native companion missing "+status.Info);
-            link.Change(false);
-            var managed=link.Check();
-            Check(managed.Native&&managed.Managed&&managed.Expanded&&managed.Ready,"Native integration not ready "+managed.Info);
-            Check(JsonDocument.Parse(File.ReadAllBytes(configPath)).RootElement.GetProperty("paths").GetProperty("larpExe").GetString()==runner,"Native path");
-            Check(File.ReadAllBytes(runner).AsSpan().IndexOf("VinylStudio extended catalogue v2"u8)>=0,"Missing native v2 capability");
-            Check(System.Security.Cryptography.SHA256.HashData(File.ReadAllBytes(core)).SequenceEqual(prior),"Original binary altered");
-            link.Change(true);
-            Check(configData.SequenceEqual(File.ReadAllBytes(configPath))&&!File.Exists(runner),"Companion disconnect");
-            string alt=Path.Combine(host,"CometCore");
-            Directory.CreateDirectory(alt);
-            string altConfig=Path.Combine(alt,"launcher-config.json");
-            var altExe=Path.Combine(alt,"vodka.exe");
-            File.Copy(example,altExe);
-            File.WriteAllText(altConfig,JsonSerializer.Serialize(new{paths=new{larpExe=altExe,gameDir=game}}));
-            var secondary=new Integration(Installation.Check(game,alt,"en"),()=>false);
-            Check(secondary.Folder==lib&&secondary.Check().Native,"Companion sharing");
-            link.Change(false);
-            secondary.Change(false);
-            Check(secondary.Check().Expanded&&link.Check().Expanded,"Independent profiles");
-            secondary.Change(true);
-            Check(!secondary.Check().Expanded&&link.Check().Expanded,"Independent disconnect");
-            link.Change(true);
-            Check(configData.SequenceEqual(File.ReadAllBytes(configPath))&&!File.Exists(runner),"Primary disconnect");
-            File.WriteAllText(Path.Combine(root,"NATIVE-PASS"),"Install, disconnect, simultaneous main and secondary profiles.");
-        }
+        var lib=CheckIntegration(root,game,host);
         var entries=CardRegistry.Read(lib);
         string firstId=Design.NewId();
         Check(entries.Reserve("sample",firstId)==0,"First reservation");
@@ -175,6 +130,153 @@ internal static class Smoke
         Check(Installation.Load(settings)==null,"Corrupt configuration needs a new path prompt");
         Check(Directory.EnumerateFiles(game,"*",SearchOption.AllDirectories).All(f=>File.ReadAllBytes(f).SequenceEqual(new byte[]{0x21})),"Input was changed");
         File.WriteAllText(Path.Combine(root,"PASS"),"First-run selection, saved settings, editor-only mode, project round trips, install, repair and disconnect passed.");
+    }
+
+    static string CheckIntegration(string root,string game,string host)
+    {
+        // Synthetic Vodka headers only. Treat the embedded ASI as data, never load it.
+        static void Reject(Action operation,string reason){
+            try{operation();}
+            catch(Exception e)when(e is IOException or UnauthorizedAccessException or InvalidDataException){return;}
+            throw new InvalidOperationException(reason);
+        }
+        static string Hash(byte[] bytes)=>Convert.ToHexString(System.Security.Cryptography.SHA256.HashData(bytes));
+        static byte[] Core(string label){
+            // Exercise the build marker spanning two scanner blocks.
+            var fake=new byte[512*1024+256];
+            fake[0]=0x4d;fake[1]=0x5a;fake[60]=128;
+            fake[128]=0x50;fake[129]=0x45;fake[132]=0x64;fake[133]=0x86;
+            System.Text.Encoding.ASCII.GetBytes("VODKA-BUILD-ID:"+label+"; LARP_NO_MODS").CopyTo(fake,512*1024-7);
+            return fake;
+        }
+        var core=Path.Combine(host,"vodka.exe");
+        var runner=Path.Combine(host,"VinylHost.exe");
+        var configPath=Path.Combine(host,"launcher-config.json");
+        var mods=Path.Combine(host,"mods");
+        var lib=Path.Combine(mods,"VinylStudio");
+        var asi=Path.Combine(mods,"VinylStudio.asi");
+        var receipt=Path.Combine(lib,"integration.native.json");
+        var backup=Path.Combine(lib,"launcher-config.before-native.json");
+        var active=Path.Combine(lib,"active.txt");
+        var legacy=Path.Combine(lib,"legacy-active.txt");
+        var native=Path.Combine(lib,"native.txt");
+        var previous=Path.Combine(lib,"previous.txt");
+        var disabled=Path.Combine(lib,"disabled");
+        var busy=Path.Combine(lib,"editing.lock");
+        byte[] Config(string path,bool shader=false,bool off=false,string priority="")=>[..System.Text.Encoding.UTF8.Preamble,
+            ..System.Text.Encoding.UTF8.GetBytes("{  \"paths\":{ \"gameDir\":"+JsonSerializer.Serialize(game)+
+              ",\"modsDir\":"+JsonSerializer.Serialize(priority)+",\"larpExe\":"+JsonSerializer.Serialize(path)+
+              "},\n \"other\":{\"larpExe\":\"kept\"}, \"unsupported\":[1,2.0], \"shader\":"+JsonSerializer.Serialize(shader)+
+              ",\"launch\":{\"disableNativeMods\":"+JsonSerializer.Serialize(off)+"} }")];
+        var stock=Config(core);
+        File.WriteAllBytes(core,Core("v0.7.20"));
+        File.WriteAllBytes(configPath,stock);
+        var link=new Integration(Installation.Check(game,host,"en"));
+        Check(link.Check().Mode==LinkMode.Invalid,"Unsupported build accepted");
+        Reject(()=>link.Change(false),"Installed on another Vodka version");
+        Check(!Directory.Exists(mods),"Unsupported build was modified");
+        var fake=Core("v0.7.2-local-uw-map1794-gym-vinyl");
+        File.WriteAllBytes(core,fake);
+        var initial=link.Check();
+        Check(initial.Mode==LinkMode.Available&&initial.CanInstall&&initial.Native&&!initial.Migration,"Plain Vodka detection "+initial.Info);
+        Directory.CreateDirectory(lib);
+        File.WriteAllText(asi,"user owned");
+        Reject(()=>link.Change(false),"Overwrote foreign ASI");
+        Check(File.ReadAllText(asi)=="user owned","Foreign plugin changed");File.Delete(asi);
+        File.WriteAllText(busy,"occupied");
+        Reject(()=>link.Change(false),"Ignored an active export");
+        Check(File.ReadAllText(busy)=="occupied","Export lock was changed");File.Delete(busy);
+        var priority=Path.Combine(root,"other-mods");Directory.CreateDirectory(priority);
+        File.WriteAllText(Path.Combine(priority,"VinylStudio.asi"),"other");
+        File.WriteAllBytes(configPath,Config(core,priority:priority));
+        Check(link.Check().Mode==LinkMode.Invalid,"Ignored a higher-priority ASI");
+        File.WriteAllBytes(configPath,Config(core,off:true));
+        Check(link.Check().Mode==LinkMode.Disabled,"Disabled native mods reported as active");
+        File.WriteAllBytes(configPath,stock);
+
+        // A clean install, repair and disconnect must work even when the
+        // config cannot be replaced. The plugin and receipt are the only writes.
+        using(var lease=File.Open(configPath,FileMode.Open,FileAccess.Read,FileShare.Read)){
+            link.Change(false);
+            var installed=link.Check();
+            Check(installed.Managed&&installed.Ready&&installed.Expanded&&installed.Native,"Install "+installed.Info);
+            using var embedded=typeof(Integration).Assembly.GetManifestResourceStream("VinylStudio.asi")!;
+            Check(System.Security.Cryptography.SHA256.HashData(embedded).SequenceEqual(
+                System.Security.Cryptography.SHA256.HashData(File.ReadAllBytes(asi))),"Plugin differs from the embedded resource");
+            Check(File.Exists(receipt)&&!File.Exists(runner)&&!File.Exists(backup)&&!File.Exists(active)&&!File.Exists(native),"Unexpected installer side effects");
+            File.WriteAllText(disabled,"");
+            Check(link.Check().Mode==LinkMode.Disabled&&link.Check().Managed,"Disabled library reported as active");
+            File.Delete(disabled);
+            File.WriteAllText(asi,"modified");
+            Reject(()=>link.Change(true),"Removed a modified ASI");
+            Reject(()=>link.Change(false),"Replaced a modified ASI");
+            Check(File.ReadAllText(asi)=="modified","Modified ASI not preserved");File.Delete(asi);
+            Check(link.Check().Mode==LinkMode.Repair,"Missing ASI not detected");
+            link.Change(false);
+            Check(link.Check().Ready,"Repair failed");
+            File.WriteAllText(native,"off");
+            link.Change(true);
+            Check(!File.Exists(asi)&&!File.Exists(receipt)&&File.ReadAllText(native)=="off","Disconnect touched the library");File.Delete(native);
+        }
+        Check(File.ReadAllBytes(configPath).SequenceEqual(stock)&&File.ReadAllBytes(core).SequenceEqual(fake),"Stock config or executable changed");
+
+        var alt=Path.Combine(host,"CometCore");
+        Directory.CreateDirectory(alt);
+        var altExe=Path.Combine(alt,"vodka.exe");
+        var altConfig=Path.Combine(alt,"launcher-config.json");
+        var altData=Config(altExe,priority:mods);
+        File.WriteAllBytes(altExe,fake);File.WriteAllBytes(altConfig,altData);
+        var secondary=new Integration(Installation.Check(game,alt,"en"));
+        Check(secondary.Check().Mode==LinkMode.Disabled&&!secondary.Check().CanInstall,"CometCore offered native installation");
+        Reject(()=>secondary.Change(false),"Installed in CometCore");
+
+        // Legacy migration with an unrelated launcher change after installation.
+        // Lock the plugin to fail after the config and pointer have changed.
+        link.Change(false);
+        File.WriteAllText(asi,"old plugin");
+        var stale=JsonSerializer.SerializeToUtf8Bytes(new{format="VinylStudio.ASI/1",plugin=Hash(File.ReadAllBytes(asi))});
+        File.WriteAllBytes(receipt,stale);
+        Check(link.Check().Mode==LinkMode.Repair,"Outdated plugin not detected");
+        var current=Config(runner,true);
+        var oldConfig=Path.Combine(lib,"launcher-config.before-vinyl.json");
+        var oldReceipt=Path.Combine(lib,"integration.json");
+        File.WriteAllBytes(configPath,current);
+        File.WriteAllText(runner,"old host");
+        var proof=JsonSerializer.SerializeToUtf8Bytes(new{format="VinylStudio/1",game,previous=core,
+            host=Hash(File.ReadAllBytes(runner)),original=Hash(stock),applied=Hash(Config(runner))});
+        File.WriteAllBytes(oldReceipt,proof);
+        File.WriteAllText(oldConfig,"invalid");
+        Reject(()=>link.Change(false),"Accepted an invalid legacy backup");
+        File.WriteAllBytes(oldConfig,stock);
+        var generation=Design.NewId();
+        File.WriteAllText(active,generation);File.WriteAllText(previous,"off");
+        var source=Path.Combine(lib,"sets",generation,"projects",Design.NewId()+".vinyl");
+        Directory.CreateDirectory(Path.GetDirectoryName(source)!);
+        File.WriteAllText(source,"keep");
+        var migration=link.Check();
+        Check(migration.Migration&&migration.CanInstall&&!migration.Ready,"Migration "+migration.Info);
+        using(var lease=File.Open(asi,FileMode.Open,FileAccess.Read,FileShare.Read)){
+            Reject(()=>link.Change(false),"Replaced a locked ASI");
+            Check(File.ReadAllBytes(configPath).SequenceEqual(current)&&File.ReadAllText(active)==generation&&
+                File.ReadAllBytes(receipt).SequenceEqual(stale)&&!File.Exists(backup)&&!File.Exists(legacy),"Migration rollback failed");
+        }
+        link.Change(false);
+        Check(link.Check().Ready&&File.ReadAllBytes(configPath).SequenceEqual(Config(core,true))&&
+            File.ReadAllBytes(backup).SequenceEqual(current),"Selective settings restore failed");
+        Check(File.ReadAllText(active)=="off"&&File.ReadAllText(legacy)==generation&&!File.Exists(native)&&
+            File.ReadAllText(source)=="keep"&&File.ReadAllText(previous)=="off","Legacy set activated or project lost");
+        Check(File.ReadAllBytes(oldConfig).SequenceEqual(stock)&&File.ReadAllBytes(oldReceipt).SequenceEqual(proof)&&
+            File.ReadAllText(runner)=="old host","Legacy files changed");
+        Reject(()=>secondary.Change(true),"CometCore disconnected the main profile");
+        Check(link.Check().Ready&&!Directory.Exists(Path.Combine(alt,"mods"))&&File.ReadAllBytes(altConfig).SequenceEqual(altData),"CometCore changed");
+        link.Change(true);
+        Check(!File.Exists(asi)&&File.ReadAllText(legacy)==generation&&File.ReadAllBytes(configPath).SequenceEqual(Config(core,true)),"Disconnect reactivated the legacy loader");
+        link.Change(false);
+        Check(link.Check().Ready&&File.ReadAllBytes(backup).SequenceEqual(current),"Reinstall changed the backup");
+        link.Change(true);
+        Check(File.ReadAllBytes(core).SequenceEqual(fake)&&!File.Exists(busy)&&!File.Exists(Path.Combine(lib,"integrate.lock")),"Core changed or locks left behind");
+        File.WriteAllText(Path.Combine(root,"NATIVE-PASS"),"ASI install, update, conflict detection, migration, rollback and CometCore isolation passed.");
+        return lib;
     }
 }
 #endif

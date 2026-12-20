@@ -1,4 +1,3 @@
-using System.Diagnostics;
 using System.Windows.Controls;
 using System.Text.RegularExpressions;
 namespace VinylStudio;
@@ -18,41 +17,36 @@ public sealed partial class Dialogs
         var card=new Border{Background=ColorOf("#242A2D"),CornerRadius=new CornerRadius(7),Padding=new Thickness(14,11,14,10),Margin=new Thickness(0,1,0,10)};
         var box=new StackPanel();card.Child=box;
         var heading=new DockPanel();
-        var label=new TextBlock{Text=status.Title,Foreground=ColorOf(status.Expanded?"#D3FA63":"#FFC681"),FontWeight=FontWeights.SemiBold};
+        var label=new TextBlock{Text=profile.Companion?"SAMURAI":status.Title,Foreground=ColorOf(status.Expanded?"#D3FA63":"#FFC681"),FontWeight=FontWeights.SemiBold};
         DockPanel.SetDock(label,Dock.Right);heading.Children.Add(label);
         heading.Children.Add(new TextBlock{Text=status.Build.Length==0?"Vodka":"Vodka   ·   "+status.Build,FontWeight=FontWeights.SemiBold,MaxWidth=320,HorizontalAlignment=HorizontalAlignment.Left});
         box.Children.Add(heading);
         box.Children.Add(new TextBlock{Text=profile.Vodka.Length==0?T("Папка не выбрана","No folder selected"):profile.Vodka,FontSize=12,Foreground=ColorOf("#B9C1C9"),TextWrapping=TextWrapping.Wrap,Margin=new Thickness(0,5,0,0)});
         d.body.Children.Add(card);
         Row(T("ИГРА","GAME"),profile.Game);
-        if(status.CanInstall||status.NeedsDriver){
-            d.Note(T("Редактор поставит VinylHost.exe рядом с vodka.exe, сохранит резервную копию настроек и изменит только путь к ядру в лаунчере.",
-              "The editor places VinylHost.exe beside vodka.exe, backs up the settings and changes only the launcher's core path."));
-            if(status.Native)d.Note(T("Для этой сборки есть отдельное ядро с поддержкой новых карточек. Сохранятся прежние настройки и моды. Драйвер Dokan не нужен.",
-              "A matching local core supports new cards and your existing mods. No Dokan driver is needed."));
-            else d.Note(T("При запуске через Vodka загрузчик откроет виртуальную папку только для чтения и передаст её прежнему ядру. Архивы игры останутся на месте.",
-              "When you start the game through Vodka, the runner opens a temporary read-only view for your existing core. Game archives stay in place."));
+        if(status.CanInstall||status.Managed)
+            Row(T("НАТИВНЫЙ МОД","NATIVE MOD"),Path.Combine(profile.ModRoot,"VinylStudio.asi"));
+        if(status.Migration){
+            d.Note(T("Редактор сохранит прежние проекты и отключит старый набор. При следующем экспорте работы будут пересобраны для ASI.",
+                     "The editor will keep the source projects and disable the old set. Your next export rebuilds the designs for the ASI."));
+            d.Note(T("Если лаунчер использует VinylHost, редактор сохранит копию настроек и вернёт путь к vodka.exe. Резервные копии останутся в mods\\VinylStudio.",
+                     "If the launcher uses VinylHost, the editor will back up its settings and restore the path to vodka.exe. Backups stay in mods\\VinylStudio."),true);
+        }else if(status.CanInstall){
+            d.Note(T("Vodka загрузит мод из папки mods. Настройки лаунчера и файлы игры останутся без изменений.",
+                     "Vodka loads the plugin from its mods folder. Launcher settings and game files stay unchanged."));
+        }else if(status.Ready){
+            d.Note(T("Индикатор подтверждает установку. Наличие карточек в мастерской проверяется в игре.",
+                     "The indicator verifies installation. Check the workshop in game to confirm the new cards appear."));
         }
-        if(status.Expanded&&profile.Companion)d.Note(T("Это дополнительный профиль SAMURAI. Библиотека общая с основным профилем.","This is the SAMURAI profile. It shares the main profile’s library."));
-        if(status.NeedsDriver){
-            d.Note(T("Сначала установи Dokan 2 x64. На странице разработчика выбери Dokan_x64.msi. Windows может запросить права администратора. Затем нажми «Проверить».",
-              "Install Dokan 2 x64 first. Choose Dokan_x64.msi on the developer’s release page. Windows may ask for administrator permission. Then select Recheck."),true);
-        }else if(status.Managed){
-            d.Note(T("При отключении редактор вернёт исходный путь к vodka.exe. Сохранённые работы и остальные настройки останутся на месте.",
-                     "Disconnecting restores the original vodka.exe path. Your designs and other settings are kept."));
-        }else if(status.Mode==LinkMode.BuiltIn&&!status.CanInstall){
-            d.Note(T("Работы хранятся в mods\\VinylStudio и подключаются при следующем запуске. Зелёный индикатор подтверждает наличие загрузчика. Отображение в мастерской проверяется в игре.",
-                     "Designs live in mods\\VinylStudio and load on the next launch. The green indicator confirms the reader was detected. It cannot verify the in-game shop."));
-        }
+        if(profile.Companion||File.Exists(Path.Combine(profile.Vodka,"CometCore","vodka.exe")))
+            d.Note(T("Профиль CometCore сохранён для SAMURAI. Прежний рисунок «Ретрогонщик» находится в «Уникальных окрасках».",
+                     "CometCore keeps the legacy SAMURAI mod. Find Retro Racer under Unique Liveries."));
         void Pick(IntegrationResult item){result=item;d.DialogResult=true;}
         d.Add(T("Закрыть","Close"));
-        if(status.Mode!=LinkMode.None&&!(status.Managed&&status.NeedsDriver))d.Add(T("Сменить папку","Change folder"),()=>Pick(IntegrationResult.Settings));
+        if(status.Mode!=LinkMode.None)d.Add(T("Сменить папку","Change folder"),()=>Pick(IntegrationResult.Settings));
         if(status.Managed)d.Add(T("Отключить","Disconnect"),()=>Pick(IntegrationResult.Remove));
-        if(status.NeedsDriver){
-            d.Add(T("Проверить","Recheck"),()=>Pick(IntegrationResult.Recheck));
-            d.Add("Dokan 2 ↗",()=>{Process.Start(new ProcessStartInfo(Integration.DriverUrl){UseShellExecute=true});},true);
-        }else if(status.CanInstall){
-            d.Add(status.Managed?T("Обновить","Update"):T("Установить","Install"),()=>Pick(IntegrationResult.Install),true);
+        if(status.CanInstall){
+            d.Add(status.Migration?T("Перейти на ASI","Switch to ASI"):status.Managed?T("Обновить","Update"):T("Установить","Install"),()=>Pick(IntegrationResult.Install),true);
         }else if(status.Mode==LinkMode.None){
             d.Add(T("Выбрать Vodka","Choose Vodka"),()=>Pick(IntegrationResult.Settings),true);
         }else d.Add(T("Проверить","Recheck"),()=>Pick(IntegrationResult.Recheck),true);
@@ -71,14 +65,14 @@ public partial class MainWindow
         link=status;
         var version=Regex.Match(status.Build,@"\d+\.\d+\.\d+");
         LinkProduct.Text=version.Success?"Vodka "+version.Value:"Vodka";
-        LinkSign.Text=status.Title;
+        LinkSign.Text=store.Location.Companion?"SAMURAI":status.Title;
         LinkLamp.Fill=Brush(status.Expanded?"#D3FA63":status.Mode==LinkMode.None?"#94A1AD":status.Mode==LinkMode.Invalid?"#FF8D70":"#FFC56F");
         LinkButton.ToolTip=status.Info+(store.Location.Vodka.Length==0?"":"\n"+store.Location.Vodka);
-        ConnectButton.Visibility=status.CanInstall||status.Mode is LinkMode.None or LinkMode.Driver?Visibility.Visible:Visibility.Collapsed;
+        ConnectButton.Visibility=status.CanInstall||status.Mode==LinkMode.None?Visibility.Visible:Visibility.Collapsed;
         ConnectButton.Content=status.Mode switch{
             LinkMode.None=>T("Выбрать","Connect"),
             LinkMode.Repair=>T("Обновить","Update"),
-            LinkMode.Driver=>T("Настроить","Set up"),
+            LinkMode.Available when status.Migration=>T("Перейти на ASI","Switch to ASI"),
             _=>T("Установить","Install")
         };
     }
@@ -93,12 +87,13 @@ public partial class MainWindow
             if(choice==Dialogs.IntegrationResult.Close)return;
             if(choice!=Dialogs.IntegrationResult.Recheck){
                 bool remove=choice==Dialogs.IntegrationResult.Remove;
-                if(remove&&MessageBox.Show(this,T("Вернуть исходное ядро Vodka и убрать VinylHost? Библиотека сохранится.",
-                    "Restore the original Vodka core and remove VinylHost? Your library will be kept."),"Vinyl Studio",MessageBoxButton.YesNo,MessageBoxImage.Question)!=MessageBoxResult.Yes)return;
+                if(remove&&MessageBox.Show(this,T("Удалить VinylStudio.asi? Работы сохранятся. Прежний загрузчик останется отключённым.",
+                    "Remove VinylStudio.asi? Your work is kept. The previous loader will stay disabled."),"Vinyl Studio",MessageBoxButton.YesNo,MessageBoxImage.Question)!=MessageBoxResult.Yes)return;
                 SetBusy(true,T("Подключение Vodka","Vodka integration"),store.Location.Vodka);
                 await Task.Run(()=>integration.Change(remove));
-                Tell(remove?T("Восстановлен исходный путь к ядру Vodka.","Original Vodka core path restored."):
-                          T("Загрузчик подключён. Запускай игру через обычный лаунчер Vodka.","Connected. Start the game from your usual Vodka launcher."));
+                Tell(remove?T("Мод ASI отключён. Библиотека сохранена.","ASI disconnected. Your library is kept."):
+                          link.Migration?T("ASI подключён. Открой «Мои моды» и нажми «Перенести работы».","ASI connected. Open My mods and choose Migrate designs."):
+                          T("ASI подключён. Запускай игру через обычный лаунчер Vodka.","ASI connected. Start the game from your usual Vodka launcher."));
             }
             RefreshIntegration();
             if(choice==Dialogs.IntegrationResult.Recheck)Tell(link.Info,!link.Ready);

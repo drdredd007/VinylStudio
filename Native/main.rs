@@ -5,6 +5,7 @@ mod pack;
 mod panels;
 mod texture;
 mod vf;
+mod body_parts;
 use serde_json::Value;
 use std::{
     collections::HashSet,
@@ -29,6 +30,7 @@ struct Work<'a> {
     slot: &'a Value,
     keys: [u64; 2],
     primary: bool,
+    coatings: Vec<body_parts::Coating>,
     card: Option<card::Card>,
 }
 fn guid(id: &str) -> bool {
@@ -42,7 +44,7 @@ fn footer(dir: &Path, i: usize) -> Res<String> {
     file.read_exact(&mut digest)?;
     Ok(blake3::Hash::from_bytes(digest).to_hex().to_string())
 }
-fn publish(game: &Path, dir: &Path, sam: &Path, cars: &[Value]) -> Res<()> {
+fn publish(game: &Path, dir: &Path, cars: &[Value]) -> Res<()> {
     let gid = dir
         .file_name()
         .and_then(|s| s.to_str())
@@ -55,6 +57,7 @@ fn publish(game: &Path, dir: &Path, sam: &Path, cars: &[Value]) -> Res<()> {
             "paint.smr",
             "story.smr",
             "text.smr",
+            "wing.smr",
             "comet",
         ]
         .iter()
@@ -67,6 +70,12 @@ fn publish(game: &Path, dir: &Path, sam: &Path, cars: &[Value]) -> Res<()> {
         .into());
     }
     let list: Value = serde_json::from_slice(&fs::read(dir.join("manifest.json"))?)?;
+    if list["generation"] != gid || list["nativeVersion"] != 1 {
+        return Err(tr(
+            "Нужно пересобрать библиотеку в актуальной версии Vinyl Studio",
+            "Rebuild this library in the current version of Vinyl Studio",
+        ).into());
+    }
     let entries = list["works"]
         .as_array()
         .ok_or(crate::tr("Формат библиотеки", "Invalid library format"))?;
@@ -77,9 +86,9 @@ fn publish(game: &Path, dir: &Path, sam: &Path, cars: &[Value]) -> Res<()> {
         )
         .into());
     }
-    let mut distinct = HashSet::new();
     let mut ids = HashSet::new();
     let mut work = vec![];
+    let mut reader = None;
     for item in entries {
         let id = item["id"]
             .as_str()
@@ -93,34 +102,19 @@ fn publish(game: &Path, dir: &Path, sam: &Path, cars: &[Value]) -> Res<()> {
             .iter()
             .find(|c| c["code"] == item["code"])
             .ok_or(crate::tr("Нет модели", "Unknown model"))?;
-        let separate = item["mid"] == "new";
-        if separate != item.get("token").is_some_and(|x| !x.is_null()) {
+        // A native set can only add products. Refuse an older replacement
+        // manifest even when the editor has not run its migration yet.
+        if item["mid"] != "new" || item["primary"] != false || !item["token"].is_u64() {
             return Err(tr(
-                "Номер карточки не совпадает с проектом",
-                "Card mode and ID mismatch",
-            )
-            .into());
+                "Нужна новая карточка с собственным номером",
+                "A new card with its own number is required",
+            ).into());
         }
-        let slot = car["slots"]
-            .as_array()
-            .unwrap()
-            .iter()
-            .find(|s| separate || s["mid"] == item["mid"])
-            .ok_or(crate::tr("Недоступная карточка", "Unavailable card"))?;
-        let primary = item["primary"].as_bool().unwrap_or(false);
+        let slot = card::template(car["slots"].as_array().unwrap())
+            .ok_or(tr("Недоступная карточка", "Unavailable card"))?;
         let card = card::Card::from_work(item, slot)?;
-        if card.is_some() && (primary || &car["slots"][0] != slot) {
-            return Err(tr(
-                "Неверный шаблон новой карточки",
-                "Invalid new card template",
-            )
-            .into());
-        }
-        if card.is_none() && !distinct.insert((hex(&car["body"])?, hex(&slot["style"])?)) {
-            return Err(
-                crate::tr("Эта окраска уже занята", "This livery is already in use").into(),
-            );
-        }
+        let coatings = body_parts::read(item, car, &mut reader, game)?;
+        let primary = false;
         let image = fs::read(dir.join("images").join(format!("{id}.png")))?;
         if image.len() < 32 || image.len() > 24 << 20 || image[16..24] != [0, 0, 8, 0, 0, 0, 8, 0] {
             return Err(
@@ -136,40 +130,24 @@ fn publish(game: &Path, dir: &Path, sam: &Path, cars: &[Value]) -> Res<()> {
         work.push(Work {
             id,
             car,
+            coatings,
             slot,
             primary,
             card,
             keys: [k, k + 2],
         })
     }
-    let comet = sam.is_dir().then_some(sam);
-    if let Some(s) = comet {
-        vf::Layer::load(s, game, 1)?;
-    }
-    let expanded = card::cards(&work).next().is_some();
-    if expanded {
-        pack::market::publish(game, dir, &mut work)?;
-    }
-    texture::publish(game, dir, &work, comet)?;
-    pack::publish(game, dir, &work, comet)?;
-    let mut receipt = vec![
-        if expanded { "VINYL2" } else { "VINYL1" }.to_string(),
-        gid.to_string(),
-        footer(dir, 0)?,
-        footer(dir, 2)?,
+    pack::market::publish(game, dir, &mut work)?;
+    texture::publish(game, dir, &work, None)?;
+    pack::publish(game, dir, &work, None)?;
+    // Both material and atlas finishes fit the existing four-layer library.
+    let receipt = [
+        "VINYL2".to_owned(),
+        gid.to_string(), footer(dir, 0)?, footer(dir, 2)?,
+        "-".into(),
+        "-".into(), "-".into(), "-".into(),
+        footer(dir, 3)?, footer(dir, 4)?,
     ];
-    if let Some(s) = comet {
-        receipt.push(footer(&dir.join("comet"), 0)?);
-        for j in 0..3 {
-            receipt.push(footer(s, j)?)
-        }
-    } else {
-        receipt.extend(vec!["-".to_string(); 4]);
-    }
-    if expanded {
-        receipt.push(footer(dir, 3)?);
-        receipt.push(footer(dir, 4)?);
-    }
     fs::write(dir.join("ready"), receipt.join("\n"))?;
     if crate::russian() {
         println!("Проверено • {} проектов", work.len());
@@ -206,10 +184,24 @@ fn run() -> Res<()> {
             model::Cars::open(game)?.model(c, false, &mut stream)?;
             stream.flush()?;
         }
-        "publish" if args.len() == 4 => {
-            publish(game, Path::new(&args[2]), Path::new(&args[3]), &cars)?
+        "parts" | "part" if args.len() == if cmd == "part" { 4 } else { 3 } => {
+            let code = args[2].to_str().unwrap_or("");
+            let car = cars.iter().find(|c| c["code"] == code)
+                .ok_or(tr("Неизвестный автомобиль", "Unknown vehicle"))?;
+            let mut reader = model::Cars::open(game)?;
+            let mut stream = BufWriter::new(io::stdout().lock());
+            if cmd == "parts" {
+                let mut parts = reader.accessories(car)?;
+                body_parts::capabilities(code, &mut parts);
+                serde_json::to_writer(&mut stream, &parts)?;
+            } else {
+                let id = args[3].to_str().ok_or("Invalid part")?;
+                reader.accessory(car, id, &mut stream)?;
+            }
+            stream.flush()?;
         }
-        _ => return Err("VinylBridge: list | mesh GAME code | publish GAME folder samurai".into()),
+        "publish" if args.len() == 3 => publish(game, Path::new(&args[2]), &cars)?,
+        _ => return Err("VinylBridge: list | mesh GAME code | parts GAME code | part GAME code id | publish GAME folder".into()),
     }
     Ok(())
 }

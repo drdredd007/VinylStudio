@@ -9,6 +9,18 @@ public partial class MainWindow
     {
        if(syncing)return;Remember("name");doc.Name=TitleBox.Text;SyncActions();
     }
+    void ChangeDescription(object sender,TextChangedEventArgs e)
+    {
+        if(syncing)return;
+        var text=DescriptionBox.Text.ReplaceLineEndings(" ");
+        if(text!=DescriptionBox.Text){
+            int caret=DescriptionBox.CaretIndex;
+            DescriptionBox.Text=text;
+            DescriptionBox.CaretIndex=Math.Min(caret,text.Length);
+        }
+        if(doc.Description==text)return;
+        Remember("description");doc.Description=text;
+    }
     void LayerRename(object sender,RoutedEventArgs e)
     {
        if(syncing||Current is not Decal d||LayerName.Text==d.Caption)return;
@@ -93,6 +105,7 @@ public partial class MainWindow
     }
     void AddLayer(Shape kind,string? filename=null)
     {
+        CloseParts();
        if(vehicle==null||busy)return;
        if(doc.Layers.Count>=Design.Limit){Tell(T("Максимум 80 слоёв.","Up to 80 layers allowed."),true);return;}
        try{
@@ -146,6 +159,7 @@ public partial class MainWindow
     bool atlasView;
     void SetView(string name)
     {
+        if(name=="UV"&&samplingPart)StopSampling();
         orientation=name;atlasView=name=="UV";
         Stage.Margin=new Thickness(atlasView?ToolInset:0,0,0,0);
         HeadOverlay.Visibility=atlasView||name=="Top"?Visibility.Collapsed:Visibility.Visible;
@@ -229,6 +243,8 @@ public partial class MainWindow
        if(atlasView&&e.ChangedButton!=MouseButton.Left)return;
        Stage.Focus();previous=e.GetPosition(Stage);e.Handled=true;
        if(e.ChangedButton==MouseButton.Left){
+           if(samplingPart){SampleAt(previous);return;}
+           if(PartsVisible&&!atlasView){SelectPartAt(previous);return;}
            if(tool==EditTool.Pointer){PickLayer(previous);return;}
            if(!BeginLayerDrag(previous))return;
        }

@@ -74,11 +74,12 @@ public sealed class SpriteCache
         return sprites[key]=d.Shape==Shape.Image?Sprite.FromImage(doc.Assets[d.Asset]):Sprite.FromText(d);
     }
 }
-public readonly record struct Surface(Vector3 P, Vector3 N, Vector2 Uv);
+public readonly record struct Surface(Vector3 P, Vector3 N, Vector2 Uv,byte Part=0);
 public sealed class Artwork
 {
     readonly Ink[] layers;
     readonly Ink? selected;
+    readonly Vector4?[] finishes;
     internal bool HasSelection=>selected!=null;
     readonly Vector3 origin,invSize;
     public Vector3 Base { get; }
@@ -86,6 +87,15 @@ public sealed class Artwork
     public Artwork(Design doc,Vehicle mesh,SpriteCache cache,int selection=-1)
     {
         origin=mesh.Min;invSize=Vector3.One/mesh.Size;Base=Rgb(doc.Base);
+        finishes=new Vector4?[doc.Parts.Count+1];
+        for(int i=0;i<doc.Parts.Count;i++){
+            var part=doc.Parts[i];
+            finishes[i+1]=part.Finish switch{
+                PartFinish.Solid=>new Vector4(Rgb(part.Color),1),
+                PartFinish.Stock=>Vector4.Zero,
+                _=>null
+            };
+        }
         var visible=new List<Ink>(doc.Layers.Count);
         for(int i=0;i<doc.Layers.Count;i++){
             var d=doc.Layers[i];
@@ -102,11 +112,13 @@ public sealed class Artwork
     {
         var p=(surf.P-origin)*invSize;
         left=p.X<.5f;
+        if(finishes[surf.Part]!=null)return 0;
         float a=selected?.Sample(p,surf.N,surf.Uv).W??0;
         return (byte)Math.Clamp(a*255+.5f,0,255);
     }
     internal int Pick(in Surface surf)
     {
+        if(finishes[surf.Part]!=null)return -1;
         var p=(surf.P-origin)*invSize;
         for(int i=layers.Length-1;i>=0;i--)
             if(layers[i].Sample(p,surf.N,surf.Uv).W>.005f)return layers[i].Index;
@@ -114,6 +126,7 @@ public sealed class Artwork
     }
     public Vector4 Sample(in Surface surf)
     {
+        if(finishes[surf.Part] is {} finish)return finish;
         var p=(surf.P-origin)*invSize;
         Vector4 acc=Vector4.Zero;
         // Front-to-back compositing of premultiplied layers, including image alpha.

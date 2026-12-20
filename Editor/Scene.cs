@@ -50,7 +50,7 @@ public sealed class Scene
        }
        fixedPixels=new uint[length];
        var offsets=new int[length];int bodySize=0;
-       for(int k=0;k<length;k++)if(indices[k]!=0 && car.Faces[indices[k]-1].Kind==1)offsets[k]=++bodySize;
+       for(int k=0;k<length;k++)if(indices[k]!=0 && car.Faces[indices[k]-1].Kind is 1 or 7)offsets[k]=++bodySize;
        painted=new int[bodySize];body=new Pixel[bodySize];
        var floor=Lens.Target with {Z=car.Ground};
        var groundPoint=Lens.Project(floor,out _);
@@ -86,7 +86,7 @@ public sealed class Scene
              float occlusion=Smooth(0,.27f,ground)*.35f+.65f;
              float key=occlusion*(.66f+.18f*n.Z+.07f*n.Y+.07f*n.X+.11f*sky+.07f*Smooth(.01f,.06f,r.Z));
              var gloss=occlusion*(light+cool*(.02f+.13f*edge+.055f*sky));
-             if(f.Kind==1){
+             if(f.Kind is 1 or 7){
                 int j=offsets[k]-1;painted[j]=k;body[j]=new(surf,gloss,key);
              }else{
                 var rgb=f.Kind switch{
@@ -128,6 +128,12 @@ public sealed class Scene
        // The rasterizer stores only the frontmost painted pixels in scanline order.
        int i=Array.BinarySearch(painted,x+y*width);
        return i<0?-1:art.Pick(body[i].Hit);
+    }
+    internal Surface? SurfaceAt(int x,int y)
+    {
+       if(x<0||y<0||x>=width||y>=height)return null;
+       int i=Array.BinarySearch(painted,x+y*width);
+       return i<0?null:body[i].Hit;
     }
     static (Vector3 u,Vector3 v) Axes(Plane plane)=>plane switch {
           Plane.Left=>(-Vector3.UnitY,-Vector3.UnitZ),

@@ -20,8 +20,8 @@ The output is `work/package/VinylStudio`. Omit `-SelfContained` for a smaller pa
 
 - `Editor/` contains the WPF application and CPU preview renderer.
 - `Native/` contains the local file reader, compatibility index and mod export pipeline. The editor launches VinylBridge as a separate process and receives model data through a pipe.
-- `Integration/` builds the optional VinylHost runner. Only three pinned Dokan SDK headers are fetched for the build. Standard tests exercise the real file callbacks against generated data. The separate mount test installs the official hash-checked and signature-checked x64 runtime on a disposable GitHub runner and mounts a synthetic read-only fixture. It never uses a game or Vodka. No driver is installed by local builds.
-- `Native/mount.rs` contains the selection logic for an integrated Vodka reader. It is an integration source fragment, not a standalone plugin.
+- **Plugin** builds the x64 ASI loaded by Vodka 0.7.2. Its own lock file pins the small Win32 dependency set. The editor embeds this build and installs it into the main mods folder. The normal build needs no driver, launcher sources or game files.
+- **Scripts/test-native.ps1** runs the plugin with a synthetic process and tiny fixtures. The test host is excluded from distribution. The build also compiles a separate QA editor for its installer and project tests. Neither the old VinylHost sources nor the experimental integrated reader participate in the build.
 - `Scripts/` and `.github/workflows/build.yml` implement the same local and GitHub build. Build jobs have read-only repository access. Only the tag publication job can write releases.
 
 The launcher, the game and local extensions are separate from the published editor. Building Vinyl Studio must never launch or repackage them.
@@ -36,11 +36,54 @@ $env:CARGO_TARGET_DIR = Join-Path $PWD 'work/cargo'
 cargo test --release --locked catalogue_roundtrip -- --ignored
 ```
 
-A `VINYL1` generation uses shop and paint layers. A `VINYL2` generation also requires the story and text layers. The runner verifies every required file before opening the temporary view. Stock projects and the optional companion profile share the same active generation. Missing registration tables, key collisions, full model tables or size overflow stop publication before activation.
+The active generation has a VINYL2 receipt, a nativeVersion of 1 in manifest.json, and four read-only layers for the workshop catalogue, texture pack, shop products and localized labels. The editor prepares each set outside the game directory and switches native.txt only after validating it. Keep the reservation file with the library to preserve card IDs.
 
-A private build can optionally supply MSBuild properties `VinylNative` (path to a locally built compatible reader) and `VinylNativeFor` (SHA-256 of the specific original core it matches). This is an opt-in alternative for the matching core only. GitHub builds do not supply these values or distribute any Vodka executable.
+[Check the loaded catalogue](Scripts/Diagnostics/README.md) to verify registration after a save loads. For an in-game check, preview the cards in Vice Auto Customs, buy a style, change the body paint and reload the save. Run game tests only with a disposable copy of a profile.
+
+## Offline body part checks
+
+With the same game path and Cargo target as above, run the part tests against the local catalogue. The optional registry test reads every vehicle, builds each verified solid option in memory, checks its compressed size, compares decoded stock entries and tests shared tables in groups of up to 16 designs.
+
+```powershell
+cargo test --release --locked --bin VinylBridge model::accessories -- --include-ignored
+cargo test --release --locked --bin VinylBridge paintable_registry_roundtrip -- --ignored --nocapture
+```
+
+For the editor tests, place the matching VinylBridge.exe next to the QA editor, use a fresh output directory and pass the parent of the Game folder. Omit VINYL_TEST_PROJECT to use the built-in project, or set it to the original Comet Retro SAMURAI project to check the eyedropper against the green rear quarter. The parts mode checks preview, reset, undo, reopening, projection and trim. The parts-build mode also builds a separate library, checks unsupported export, card isolation and rollback, and keeps a two-card snapshot under the test output.
+
+```powershell
+Copy-Item -LiteralPath 'work/cargo/release/VinylBridge.exe' -Destination 'work/qa-editor/'
+dotnet work/qa-editor/VinylStudio.dll --offline 'D:\Example' 'work/parts-test' parts-build
+```
+
+For an upgrade check use the parts-upgrade mode with an isolated copy of the active set and its native.txt, native.previous.txt and card-ids.json in the output directory's Library subfolder. Put a new material project with an embedded atlas next to Library as PartDemo.vinyl. Use a disposable copy because this test writes and rolls back a generation. It compares all prior project bytes and reserved IDs.
+
+## Mixed vehicle export test
+
+After building, use the QA editor with a fresh output directory and the **parent** of your local Game folder. The test uses an isolated library, leaves the existing mods and saves alone, and does not launch Vodka. It bakes 16 different atlases across 15 cars and motorcycles, migrates 15 designs while adding one, reopens each project, and checks that a seventeenth design cannot replace the active set. The test includes English and Russian names.
+
+~~~powershell
+$sample = Join-Path $PWD ("work\tests\" + [Guid]::NewGuid().ToString("N"))
+New-Item -ItemType Directory -Path $sample | Out-Null
+Copy-Item -LiteralPath .\work\package\VinylStudio\VinylBridge.exe -Destination .\work\qa-editor -Force
+dotnet .\work\qa-editor\VinylStudio.dll --offline 'D:\Example' $sample fleet
+if ($LASTEXITCODE) { throw 'Fleet export failed' }
+Get-Content -LiteralPath "$sample\report.txt" -Tail 4
+~~~
+
+The mixed test checks file generation. Use the separate live catalogue check to verify registration of the exported products. Appearance and purchases depend on the shop and vehicle.
 
 ## Publishing a GitHub release
+
+### Editor updates
+
+The editor uses the [latest published release](https://docs.github.com/en/rest/releases/releases#get-the-latest-release) for this repository. A branch build has the development version in `Editor/VinylStudio.csproj`. In Actions, a version tag sets the version of the executable and assembly. Keep the next development version ahead of the last tag. A stable version sorts above a development build with the same three version numbers.
+
+The updater expects both `VinylStudio-vX.Y.Z-windows-x64.zip` and its matching `.zip.sha256`. Keep a single top-level `VinylStudio/` directory and the generated `VinylStudio.files.txt`. The latter contains hashes of the application files. Keep the whitelist in `Scripts/write-manifest.ps1` consistent with `Editor/Updates/EditorPackage.cs`. A package layout change must be understood by the previous updater before it is shipped.
+
+The QA build runs synthetic release and archive checks. `Scripts/test-update.ps1` publishes a second QA version and exercises restart, project handoff, retention of user files and automatic rollback after a simulated startup failure. These tests run without GitHub, a launcher or game data. They never use the installed editor.
+
+### Release tags
 
 From the commit to release, push a new version tag. Replace the example with the intended version.
 

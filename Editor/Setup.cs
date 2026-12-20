@@ -8,10 +8,16 @@ public static class Ui
 {
     public static string Language {get;set;} = CultureInfo.CurrentUICulture.TwoLetterISOLanguageName=="ru" ? "ru":"en";
     public static string T(string ru,string en) => Language=="ru" ? ru : en;
+    internal static string WorkshopName=>T("Вайс Авто","Vice Auto Customs");
+    internal static string LiveryMenu=>T("Изменяемые окраски","Customizable Liveries");
+    internal static string LiverySection=>T("Внешний вид","Appearance")+" → "+LiveryMenu;
+    internal static string LiveryPath=>WorkshopName+" → "+LiverySection+" → Vinyl Studio";
+    internal static string StyleKeys=>T("Выбирай стиль стрелками ↑ и ↓.","Use ↑ and ↓ to select a style.");
 }
 
 public sealed record Installation(string Game,string Vodka,string Language)
 {
+    public bool CheckUpdates {get;init;}=true;
     internal bool Companion=>Vodka.Length>0&&string.Equals(Path.GetFileName(Vodka),"CometCore",StringComparison.OrdinalIgnoreCase)
         &&File.Exists(Path.Combine(Path.GetDirectoryName(Vodka)??Vodka,"vodka.exe"));
     internal string ModRoot=>Path.Combine(Companion?Path.GetDirectoryName(Vodka)!:Vodka,"mods");
@@ -124,6 +130,16 @@ public sealed partial class Dialogs
         var host=AddPath(previous?.Vodka??Guess(initial));
         var status=new TextBlock{TextWrapping=TextWrapping.Wrap,Margin=new Thickness(0,12,0,0),LineHeight=18,MinHeight=38};
         grid.Children.Add(status);
+        var updates=new DockPanel{Margin=new Thickness(0,12,0,2)};
+        var check=new Button{MinHeight=32,Padding=new Thickness(11,5,11,5),Visibility=owner==null?Visibility.Collapsed:Visibility.Visible};
+        DockPanel.SetDock(check,Dock.Right);updates.Children.Add(check);
+        var labels=new StackPanel();
+        labels.Children.Add(new TextBlock{Text="Vinyl Studio  "+EditorRelease.Current,Foreground=ColorOf("#BBC3C9"),FontSize=12});
+        var automatic=new CheckBox{IsChecked=previous?.CheckUpdates??true,Margin=new Thickness(0,5,0,0)};
+        labels.Children.Add(automatic);updates.Children.Add(labels);grid.Children.Add(updates);
+        check.Click+=(_,_)=>{
+            if(Updates(d) is {} release){d.RequestedRelease=release;d.DialogResult=false;}
+        };
         d.actions.Margin=new Thickness(0,16,0,0);grid.Children.Add(d.actions);
         var cancel=d.Add("");var ok=d.Add("",()=>{},true);ok.IsDefault=true;
         void Note(string message,bool error){
@@ -137,6 +153,8 @@ public sealed partial class Dialogs
             game.caption.Text=Pick("ПАПКА ИГРЫ","GAME FOLDER");
             host.caption.Text=Pick("ПАПКА VODKA  ·  НЕОБЯЗАТЕЛЬНО","VODKA FOLDER  ·  OPTIONAL");
             game.browse.Content=host.browse.Content=Pick("Обзор…","Browse…");
+            automatic.Content=Pick("Проверять обновления при запуске","Check for updates at startup");
+            check.Content=Pick("Проверить обновления","Check for updates");
             ok.Content=owner==null?Pick("Открыть редактор","Open editor"):Pick("Применить","Apply");
             cancel.Content=Pick("Отмена","Cancel");
             if(first&&problem.Length>0){Note(problem,true);return;}
@@ -154,7 +172,7 @@ public sealed partial class Dialogs
                 d.Checking=true; grid.IsEnabled=false;
                 Ui.Language=Pick("ru","en");
                 Note(T("Проверяю установку…","Checking installation…"),false);
-                var location=Installation.Check(game.input.Text,host.input.Text,Ui.Language);
+                var location=Installation.Check(game.input.Text,host.input.Text,Ui.Language) with {CheckUpdates=automatic.IsChecked==true};
                 var ready=new Studio(location);
                 await ready.Initialize();
                 location.Save();
@@ -172,4 +190,5 @@ public sealed partial class Dialogs
     }
     bool Checking;
     internal Studio? Ready;
+    internal EditorRelease? RequestedRelease;
 }

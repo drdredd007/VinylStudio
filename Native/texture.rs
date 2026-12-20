@@ -85,7 +85,10 @@ fn bc7(px: &[Pixel; 16], out: &mut Vec<u8>) {
             .min_by_key(|&j| (W[j] * 255 - target).abs())
             .unwrap() as u8
     }
-    let mut endpoints = [[0u8, 0, 0, 254], [255, 129, 9, 255]];
+    // On material 16, R=128 is the body, R=255 is the artwork. Values below
+    // 128 bring in the shop's colour swatch. G stays neutral and B must stay
+    // on the same material for translucent art and across filtered edges.
+    let mut endpoints = [[128u8, 128, 8, 254], [255, 129, 9, 255]];
     if ix[0] > 7 {
         endpoints.swap(0, 1);
         ix.iter_mut().for_each(|i| *i = 15 - *i)
@@ -234,7 +237,9 @@ fn encode(dir: &Path, pack: &mut TexturePack, works: &[Work]) -> Result<Vec<NewI
             .chunks_exact(4)
             .map(|p| p.try_into().unwrap())
             .collect();
-        if !px.iter().any(|c| c[3] > 8) {
+        // A verified, independent material can be the entire design.
+        // Keep both body maps transparent so the original paint shows.
+        if item.coatings.is_empty() && !px.iter().any(|c| c[3] > 8) {
             return Err(crate::tr("Рисунок не попал на кузов", "Artwork missed the body").into());
         }
         let chain = mips(px, 2048, *levels.iter().max().unwrap());
@@ -465,4 +470,45 @@ pub fn publish(game: &Path, out: &Path, works: &[Work], comet: Option<&Path>) ->
         }
     }
     Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use or_io::codec::texture::{GrcTextureFormat, decode_texture_data};
+
+    // Decode using an independent reader. Both orders exercise the mode-6
+    // anchor bit, which flips the endpoints for an opaque first pixel.
+    #[test]
+    fn coverage_blends_on_one_material() -> Result<()> {
+        for reverse in [false, true] {
+            for group in 0..16 {
+                let pixels = std::array::from_fn(|i| {
+                    let alpha = (group * 16 + i) as u8;
+                    [0, 0, 0, if reverse { 255 - alpha } else { alpha }]
+                });
+                let mut bytes = vec![];
+                bc7(&pixels, &mut bytes);
+                let image = decode_texture_data(GrcTextureFormat::BC7, 4, 4, &bytes)?;
+                for (p, t) in pixels.iter().zip(image.data.chunks_exact(4)) {
+                    assert!((128..=129).contains(&t[1]));
+                    assert!((8..=9).contains(&t[2]));
+                    assert!(t[3] >= 254 && t[0] >= 128);
+                    let value = 128 + (p[3] as u16 * 127 + 127) / 255;
+                    assert!(t[0].abs_diff(value as u8) <= 6);
+                    if matches!(p[3], 0 | 255) {
+                        assert_eq!(t[0], value as u8);
+                    }
+                }
+            }
+        }
+        Ok(())
+    }
+
+    #[test]
+    fn transparent_pixels_affect_coverage_but_not_ink_colour() {
+        let mut pixels = [[232, 3, 29, 0]; 4];
+        pixels[1] = [9, 170, 47, 255];
+        assert_eq!(shrink(&pixels, 2), vec![[9, 170, 47, 64]]);
+    }
 }

@@ -10,7 +10,9 @@ public partial class MainWindow
        if(busy)return;
        var original=Ui.Language;
        var dialog=Dialogs.SetupWindow(this,store.Location);
-       if(dialog.ShowDialog()!=true||dialog.Ready==null)return;
+       var applied=dialog.ShowDialog();
+       if(dialog.RequestedRelease is {} release){InstallUpdate(release);return;}
+       if(applied!=true||dialog.Ready==null)return;
        MainWindow? next=null;
        try{
            var ready=dialog.Ready;
@@ -18,6 +20,9 @@ public partial class MainWindow
            next.ModelCount.Text=ready.Cars.Count.ToString(CultureInfo.InvariantCulture);
            // Keep the live design, including unsaved edits, across a change of folder or language.
            await next.LoadDesign(doc.Copy(),path!=null&&ready.CanSave(path)?path:null,dirty);
+           // Undo/redo must also restore parts that aren't on the current car.
+           if(next.partPreview is {} preview)
+              foreach(var state in past.Concat(future))await preview.Restore(state.Doc);
            next.selected=selected; next.ChooseTool(tool); next.past.AddRange(past); next.future.AddRange(future);
            next.Refresh();
            next.WindowState=WindowState;
@@ -97,33 +102,49 @@ public partial class MainWindow
    {
        if(vehicle==null||busy)return;
        try{
+          if(!template&&partPreview?.Warning(doc) is {} warning)throw new InvalidOperationException(warning);
+          if(!template&&partPreview?.MaterialOnly(doc)==true){
+              Tell(T("Заливка детали хранится в .vinyl. В PNG кузова сейчас нет рисунка.","The part colour is stored in .vinyl. There is no body artwork to export as PNG."),true);
+              return;
+          }
           var dlg=new SaveFileDialog{Title=template?T("Сохранить шаблон кузова","Save body template"):T("Сохранить прозрачную развёртку","Save transparent UV atlas"),Filter="PNG|*.png",DefaultExt=".png",
              InitialDirectory=store.Projects,FileName=template?doc.Code+"-UV":FileTitle()};
           if(dlg.ShowDialog(this)!=true)return;
           OutputAllowed(dlg.FileName);SetBusy(true,T("Подготовка PNG","Preparing PNG"),T("Развёртка кузова  ·  2048 × 2048","Body UV atlas  ·  2048 × 2048"));
           var ink=new Artwork(doc,vehicle,sprites);
           byte[] bytes=await Task.Run(()=>Atlas.Png(vehicle,ink,template));
-          Design.Atomic(dlg.FileName,s=>s.Write(bytes));Tell(T("PNG сохранён  ·  ","PNG saved  ·  ")+dlg.FileName);
+          Design.Atomic(dlg.FileName,s=>s.Write(bytes));
+          Tell(!template&&partPreview?.UsesMaterial(doc)==true
+              ?T("PNG кузова сохранён. Отдельная заливка детали хранится в проекте .vinyl.","Body PNG saved. The separate part colour is stored in the .vinyl project.")
+              :T("PNG сохранён  ·  ","PNG saved  ·  ")+dlg.FileName);
        }catch(Exception ex){Error(ex);}finally{SetBusy(false);}
    }
    async void PublishClick(object? sender,RoutedEventArgs e)
    {
-       if(vehicle==null||busy||Card.SelectedItem is not Slot slot)return;
+       if(vehicle==null||busy)return;
+       bool publishing=false;
        try{
           RefreshIntegration();
-          if(!link.Ready||(!link.Expanded&&(slot.IsNew||store.Current().Works.Any(q=>q.Token!=null&&q.Id!=doc.Id)))){
-              IntegrationClick(sender,e);return;
+          if(!store.CanPublish||!link.Ready){IntegrationClick(sender,e);return;}
+          var title=doc.Name.Trim();
+          if(title.Length is 0 or >64||title.Any(c=>char.IsControl(c)||c is '~' or '>' or '<' or '%')){
+              TitleBox.Focus();TitleBox.SelectAll();
+              Tell(T("Укажи название до 64 знаков без ~, <, > и %.","Enter a name of up to 64 characters without ~, <, > or %."),true);
+              return;
           }
           doc.Validate();
-          if(!Dialogs.Confirm(this,store,doc,slot))return;
+          if(partPreview?.Warning(doc) is {} warning)throw new InvalidOperationException(warning);
+          if(!Dialogs.Confirm(this,store,doc,PartSummary()))return;
+          publishing=true;
           SetBusy(true,T("Сборка мода","Building mod"),T("Переношу рисунок на кузов…","Applying artwork to the body…"));
           var art=new Artwork(doc,vehicle,sprites);
-          byte[] png=await Task.Run(()=>Atlas.Png(vehicle,art));
+          bool materialOnly=partPreview?.MaterialOnly(doc)==true;
+          byte[] png=await Task.Run(()=>Atlas.Png(vehicle,art,materialOnly:materialOnly));
           await store.Publish(doc,png,s=>BusyDetail.Text=s);
           RefreshCards();
-          Tell(T("Вайс Винил   /   Изменяемые окраски   /   ","Vice Vinyl   /   Customizable Liveries   /   ")+(slot.IsNew?doc.Name:slot.Name)+T("     ·     После следующего запуска Vodka","     ·     On next Vodka launch"));
-          Dialogs.Result(this,store,doc,slot);
-       }catch(Exception ex){Error(ex);}finally{SetBusy(false);}
+          Tell(LiveryPath+"   ·   "+title+"   ·   "+StyleKeys);
+          Dialogs.Result(this,store,doc);
+       }catch(Exception ex){Error(ex);}finally{if(publishing)SetBusy(false);}
    }
    async void ModelClick(object sender,RoutedEventArgs e)
    {
@@ -133,6 +154,7 @@ public partial class MainWindow
          if(chosen==null||chosen.Code==doc.Code)return;
          bool clone=store.Current().Works.Any(x=>x.Id==doc.Id)||path!=null;
          var updated=doc.Copy();updated.Code=chosen.Code;updated.Mid="";
+         updated.Parts.Clear();
          if(clone)updated.Id=Design.NewId();
          await LoadDesign(updated,null,true);
          Tell(T("Кузов изменён. Проверь положение слоёв и размер надписей перед публикацией.","Vehicle changed. Check layer positions and text size before publishing."));
@@ -141,14 +163,29 @@ public partial class MainWindow
    async void LibraryClick(object sender,RoutedEventArgs e)
    {
       if(busy)return;
+      bool updating=false;
       try{
-         var (action,entry)=Dialogs.Library(this,store);
+         RefreshIntegration();
+         var (action,entry)=Dialogs.Library(this,store,link.Ready);
+         if(action is "connect" or "migrate" or "remove" or "rollback"){
+             RefreshIntegration();
+             if(action=="connect"||!link.Ready||!store.CanPublish){IntegrationClick(sender,e);return;}
+         }
          switch(action){
+             case "migrate":
+                if(!store.NeedsRebuild(store.Current())){RefreshCards();break;}
+                updating=true;
+                SetBusy(true,T("Перенос окрасок","Migrating liveries"),T("Готовлю отдельные карточки для мастерской…","Preparing individual shop cards…"));
+                await store.Rebuild(s=>BusyDetail.Text=s);
+                store.Choose(doc);RefreshCards();
+                Tell(T("Работы перенесены. После перезапуска Vodka открой ","Designs migrated. Restart Vodka and open ")+LiveryPath);
+                break;
              case "edit" when entry!=null:
                 if(AskSave())await LoadDesign(store.OpenItem(entry.Id),null);
                 break;
              case "remove" when entry!=null:
                 if(MessageBox.Show(this,T("Отключить «","Disable “")+entry.Name+T("» и собрать библиотеку без этой работы? Сохранённые файлы .vinyl останутся на месте.","” and rebuild the library without this project? Your saved .vinyl files will remain in place."),T("Убрать из мода","Remove from mod"),MessageBoxButton.OKCancel,MessageBoxImage.Information)!=MessageBoxResult.OK)return;
+                updating=true;
                 SetBusy(true,T("Обновление библиотеки","Updating library"),T("Готовлю оставшиеся работы…","Preparing the remaining designs…"));
                 await store.Remove(entry.Id,s=>BusyDetail.Text=s);
                 store.Choose(doc);RefreshCards();Tell(T("Работа убрана из мода. Изменения вступят в силу при следующем запуске.","Design removed from the mod. Changes will apply on the next launch."));
@@ -159,7 +196,7 @@ public partial class MainWindow
                 if(AskSave())await LoadDesign(Design.Sample(),null);
                 break;
          }
-      }catch(Exception ex){Error(ex);}finally{SetBusy(false);}
+      }catch(Exception ex){Error(ex);}finally{if(updating)SetBusy(false);}
    }
    void HelpClick(object? sender,RoutedEventArgs e)
    {
@@ -170,13 +207,20 @@ public partial class MainWindow
        if(busy)return;
        bool ctrl=Keyboard.Modifiers.HasFlag(ModifierKeys.Control),shift=Keyboard.Modifiers.HasFlag(ModifierKeys.Shift);
        bool typing=e.OriginalSource is TextBox || Keyboard.FocusedElement is TextBox;
+       if(!typing&&PartsVisible&&Keyboard.FocusedElement is not ComboBox { IsDropDownOpen:true }){
+          if(e.Key==Key.Escape){
+              if(samplingPart)StopSampling();else CloseParts();
+              e.Handled=true;return;
+          }
+          if(e.Key==Key.Delete||ctrl&&e.Key==Key.D){e.Handled=true;return;}
+       }
        if(!typing&&(Keyboard.Modifiers==ModifierKeys.None||e.Key==Key.Escape)&&
           Keyboard.FocusedElement is not ComboBox { IsDropDownOpen:true }&&ToolShortcut(e.Key)){
           Stage.Focus();e.Handled=true;return;
        }
        if(drag!=null)return;
        if(typing&&e.Key is Key.Return or Key.Escape){
-          if(e.Key==Key.Escape){RefreshProperties();BaseColor.Text=doc.Base;}
+          if(e.Key==Key.Escape){RefreshProperties();BaseColor.Text=doc.Base;RefreshParts();}
           LayerList.Focus();e.Handled=true;return;
        }
        if(ctrl){

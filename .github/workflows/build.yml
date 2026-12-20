@@ -15,50 +15,9 @@ concurrency:
   cancel-in-progress: true
 
 jobs:
-  mount-test:
-    # Only the disposable GitHub runner installs the vendor's signed runtime.
-    if: github.event_name == 'push' || github.event_name == 'workflow_dispatch'
-    runs-on: windows-2025
-    timeout-minutes: 12
-    steps:
-      - name: Check out source
-        uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5
-        with:
-          persist-credentials: false
-      - name: Set up .NET
-        uses: actions/setup-dotnet@26b0ec14cb23fa6904739307f278c14f94c95bf1 # v5
-        with:
-          dotnet-version: '10.0.x'
-      - name: Verify the read-only local view and the editor on synthetic assets
-        shell: pwsh
-        run: |
-          $ErrorActionPreference = 'Stop'
-          $msi = Join-Path $env:RUNNER_TEMP 'Dokan_x64.msi'
-          Invoke-WebRequest 'https://github.com/dokan-dev/dokany/releases/download/v2.3.1.1000/Dokan_x64.msi' -OutFile $msi
-          if ((Get-FileHash -LiteralPath $msi).Hash -ne '69ff8cb37bfec3a75921c85ffd1c6370b50a9ec4ecef2cf3a009d488dcbf5465') { throw 'Dokan package digest changed' }
-          if ((Get-AuthenticodeSignature -LiteralPath $msi).Status -ne 'Valid') { throw 'Dokan package signature invalid' }
-          $install = Start-Process -FilePath 'msiexec.exe' -WindowStyle Hidden -Wait -PassThru -ArgumentList "/i ""$msi"" /qn /norestart"
-          if ($install.ExitCode -notin @(0,3010)) { throw "Dokan setup failed ($($install.ExitCode))" }
-          python -B Scripts/dokan_headers.py
-          if ($LASTEXITCODE) { throw 'Header verification failed' }
-          $env:VINYL_TEST_DRIVER = '1'
-          $env:CARGO_TARGET_DIR = Join-Path $PWD 'work/cargo'
-          cargo +stable test --manifest-path Integration/Cargo.toml --locked --release -- --test-threads=1 --nocapture
-          if ($LASTEXITCODE) { throw 'Driver integration test failed' }
-          cargo +stable build --manifest-path Integration/Cargo.toml --locked --release
-          if ($LASTEXITCODE) { throw 'Cannot build test runner' }
-          dotnet publish Editor/VinylStudio.csproj -c Release -p:DefineConstants=QA --self-contained false --artifacts-path work/qa-build -o work/qa-editor
-          if ($LASTEXITCODE) { throw 'Cannot build integration checks' }
-          $check = New-Item -ItemType Directory -Path (Join-Path $env:RUNNER_TEMP 'VinylStudioTest')
-          dotnet work/qa-editor/VinylStudio.dll --smoke $check.FullName
-          if ($LASTEXITCODE -or !(Test-Path -LiteralPath (Join-Path $check 'PASS'))) {
-            Get-Content -LiteralPath (Join-Path $check 'error.log')
-            throw 'Dokan detection or installation check failed'
-          }
-
   portable:
     runs-on: windows-2025
-    timeout-minutes: 40
+    timeout-minutes: 60
     env:
       DOTNET_NOLOGO: true
       DOTNET_CLI_TELEMETRY_OPTOUT: 1
@@ -85,7 +44,7 @@ jobs:
           rustup toolchain install stable-x86_64-pc-windows-msvc --profile minimal --no-self-update
           rustup override set stable-x86_64-pc-windows-msvc
           rustc --version
-      - name: Build, test and package without a game installation
+      - name: Test native ASI on synthetic files, verify the editor and package Windows x64
         run: ./Scripts/build.ps1 -SelfContained
       - name: Upload Windows x64 editor
         uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v6
@@ -96,7 +55,7 @@ jobs:
           retention-days: 30
 
   release:
-    needs: [portable, mount-test]
+    needs: portable
     if: github.event_name == 'push' && github.ref_type == 'tag' && startsWith(github.ref_name, 'v')
     runs-on: ubuntu-latest
     permissions:
@@ -122,7 +81,10 @@ jobs:
       - name: Archive editor and calculate SHA-256
         run: |
           test -s VinylStudio/VinylStudio.exe
+          test -s VinylStudio/VinylStudio.dll
           test -s VinylStudio/VinylBridge.exe
+          test -s VinylStudio/VinylStudio.files.txt
+          (cd VinylStudio && sha256sum --check --quiet VinylStudio.files.txt)
           archive="VinylStudio-$TAG-windows-x64.zip"
           zip -qr "$archive" VinylStudio
           sha256sum "$archive" > "$archive.sha256"

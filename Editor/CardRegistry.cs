@@ -8,7 +8,11 @@ internal sealed class CardRegistry
     internal const int Limit=46;
     public int Version {get;set;}=1;
     public Dictionary<string,int> Entries {get;set;}=[];
-    static string Key(string code,string id)=>code+"/"+id;
+    byte[]? original;
+    static string Key(string code,string id){
+        if(code is not {Length:>0 and <=60}||code.Contains('/')||!Design.IsId(id))throw Broken();
+        return code+"/"+id;
+    }
     static string FileName(string folder)=>Path.Combine(folder,"card-ids.json");
     static InvalidDataException Broken()=>new(T("Повреждён список номеров карточек. Проверь card-ids.json в папке мода.",
         "The card ID list is damaged. Check card-ids.json in the mod folder."));
@@ -20,7 +24,9 @@ internal sealed class CardRegistry
         CardRegistry result=new();
         if(File.Exists(path)){
             if(new FileInfo(path).Length>32768)throw Broken();
-            result=JsonSerializer.Deserialize<CardRegistry>(File.ReadAllBytes(path),Design.Json)??throw Broken();
+            var bytes=File.ReadAllBytes(path);
+            result=JsonSerializer.Deserialize<CardRegistry>(bytes,Design.Json)??throw Broken();
+            result.original=bytes;
             if(result.Version!=1||result.Entries==null||result.Entries.Count>Limit||
                result.Entries.Values.Distinct().Count()!=result.Entries.Count)throw Broken();
             foreach(var (key,n) in result.Entries){
@@ -49,9 +55,14 @@ internal sealed class CardRegistry
         for(int i=0;i<Limit;i++){
             if(!Entries.ContainsValue(i)){Entries.Add(key,i);return i;}
         }
-        throw new InvalidOperationException(T("Все 46 номеров уже закреплены за проектами. Обнови один из этих проектов или выбери штатную карточку.",
-            "All 46 IDs are reserved. Update one of those projects or choose a stock card."));
+        throw new InvalidOperationException(T("Все 46 номеров уже закреплены за проектами. Можно обновить одну из своих работ.",
+            "All 46 IDs are reserved. You can still update one of your existing projects."));
     }
+
+    // Reserve product numbers in the same transaction that activates the set.
+    // A failed export must not consume one of the finite permanent numbers.
+    internal void Stage(string folder,Integration.Changes changes)=>
+        changes.Set(FileName(folder),original,JsonSerializer.SerializeToUtf8Bytes(this,Design.Json));
 
     internal void Save(string folder)
     {

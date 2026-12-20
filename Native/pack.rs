@@ -30,7 +30,36 @@ impl Seek for Mounted<'_> {
 }
 const BASE: u64 = 145514496;
 const MENU: u32 = 0x46268fee;
+const VICE_AUTO: u64 = 1 << 10;
 const VICE_VINYL: u64 = 1 << 40;
+
+// Vice Vinyl can hide the editable-livery menu even when the item is on
+// sale there. Keep the donor shops and include Vice Auto, where the Comet
+// has stock Customizable Liveries. Don't change the original donor row.
+fn workshop_mask(stock: u64) -> u64 {
+    stock | VICE_AUTO | VICE_VINYL
+}
+
+#[cfg(test)]
+#[test]
+fn editable_liveries_reach_vice_auto_and_keep_their_shops() {
+    // Comet Retro's first template is sold at 0x4. Its other six
+    // customizable cards sold at Vice Auto use 0x400.
+    assert_eq!(workshop_mask(0x4), 0x100_0000_0404);
+    assert_eq!(workshop_mask(0x400), 0x100_0000_0400);
+    let cars: Vec<serde_json::Value> =
+        serde_json::from_slice(include_bytes!("vehicles.json")).unwrap();
+    for car in cars {
+        for slot in car["slots"].as_array().unwrap() {
+            let donor = slot["mask"].as_u64().unwrap();
+            let mask = workshop_mask(donor);
+            assert_eq!(mask & donor, donor);
+            assert_ne!(mask & 0x400, 0);
+            assert_eq!(workshop_mask(mask), mask);
+        }
+    }
+}
+
 const GLOBAL: u32 = 662;
 const TEMPLATE: u32 = 468;
 const SIZES: [usize; 6] = [24, 20, 20, 20, 4, 4];
@@ -51,6 +80,7 @@ struct Schema {
     blocks: Vec<(usize, usize)>,
     mods: HashMap<u32, usize>,
     features: HashMap<u32, usize>,
+    diffuse_features: HashMap<u32, usize>,
     cars: HashMap<u32, usize>,
     style: HashMap<u32, usize>,
     body: Option<u64>,
@@ -69,6 +99,7 @@ impl Schema {
                 0x78814510 => (208, &mut t.cars),
                 0x0caef606 => (72, &mut t.mods),
                 0x44cc9d8c => (40, &mut t.features),
+                insert::DIFFUSE => (48, &mut t.diffuse_features),
                 0xb07176ab => (208, &mut t.style),
                 0xf14244fd => {
                     if n >= 16 {
@@ -154,7 +185,7 @@ impl Schema {
         }
         let mask = u64at(d, m + 64);
         if edit {
-            wide(d, m + 64, mask | VICE_VINYL);
+            wide(d, m + 64, workshop_mask(mask));
         }
         Ok(())
     }
@@ -186,11 +217,12 @@ impl Preset {
             return Err(crate::tr("Не найден цветной материал", "Missing colour material").into());
         }
         if !primary {
-            // The second control map uses indices 16..31. Only its first material
-            // is used by this one-channel coverage map, without other preset details.
-            put(&mut head, 152, 1 << 16);
+            // Control map 2, material 16. Use body paint as the lower layer
+            // and the linked diffuse texture as the upper layer. Forcing the
+            // preset at +152 makes even transparent pixels use palette white.
+            put(&mut head, 152, 0);
             put(&mut head, 156, 1 << 16);
-            put(&mut head, 160, 0);
+            put(&mut head, 160, 1 << 16);
         }
         Ok(Self { head, tables })
     }
@@ -273,6 +305,37 @@ fn independent_palette(body: &mut [u8], stock: &[u8], schema: &Schema) -> Res<()
     Ok(())
 }
 
+// Expanded directories can cross compressed pages. If the first layout
+// exceeds a page's fixed budget, try packing into the tightest regions
+// from the *same* original body. Both layouts carry the full design set.
+fn plan_table(
+    file: &mut File,
+    keys: &GtaViKeys,
+    entry: u32,
+    body: Vec<u8>,
+    schema: Option<&Schema>,
+    apply: impl Fn(&mut [u8], insert::Placement) -> Res<()>,
+) -> Res<(BodyPatch, PatchPlan)> {
+    let backup = (entry != GLOBAL
+        && schema.is_some_and(|s| !s.cars.is_empty() && s.diffuse_features.is_empty()))
+    .then(|| body.clone());
+    let mut patch = BodyPatch {
+        base: BASE,
+        entry,
+        body,
+    };
+    apply(&mut patch.body, insert::Placement::First)?;
+    let mut plan = plan_patch_with(file, keys, &patch, 32 << 20, &mut |_, _| true);
+    if let (Err(PatchRefusal::ChunkDoesNotFit { .. }), Some(mut copy)) = (&plan, backup) {
+        apply(&mut copy, insert::Placement::Tight)?;
+        if copy != patch.body {
+            patch.body = copy;
+            plan = plan_patch_with(file, keys, &patch, 32 << 20, &mut |_, _| true);
+        }
+    }
+    Ok((patch, plan?))
+}
+
 pub fn publish(game: &Path, out: &Path, works: &[Work], comet: Option<&Path>) -> Res<()> {
     let path = game.join(vf::TARGETS[0]);
     let mut file = File::open(&path)?;
@@ -296,16 +359,34 @@ pub fn publish(game: &Path, out: &Path, works: &[Work], comet: Option<&Path>) ->
         entries.insert(row(w, "specEntry"), hex(&w.car["specKey"])?);
         entries.insert(row(w, "stylesEntry"), hex(&w.car["stylesKey"])?);
     }
-    if mount.archive.entries[TEMPLATE as usize].name64 != 0xdf6268ae72940340 {
+    if mount
+        .archive
+        .entries
+        .get(TEMPLATE as usize)
+        .map(|row| row.name64)
+        != Some(0xdf6268ae72940340)
+        || mount
+            .archive
+            .entries
+            .get(insert::DONOR as usize)
+            .map(|row| row.name64)
+            != Some(0xee25a0a7476388b6)
+    {
         return Err(crate::tr("Другой каталог мастерской", "Unexpected workshop catalogue").into());
     }
     let basis = read_row_by_chunks(&mount, &mut file, &keys, TEMPLATE)?;
     let materials = [Preset::new(&basis, false)?, Preset::new(&basis, true)?];
+    let donor = insert::Source::read(&read_row_by_chunks(
+        &mount,
+        &mut file,
+        &keys,
+        insert::DONOR,
+    )?)?;
     let mut shared = HashMap::new();
     let mut build = |dir: &Path, sam: Option<&Path>| -> Res<()> {
         let mut list = entries.clone();
         if sam.is_some() {
-            list.insert(422, 0xee25a0a7476388b6);
+            list.insert(insert::DONOR, 0xee25a0a7476388b6);
             list.insert(TEMPLATE, 0xdf6268ae72940340);
         }
         let overlay = sam.map(|s| vf::Layer::load(s, game, 0)).transpose()?;
@@ -333,33 +414,43 @@ pub fn publish(game: &Path, out: &Path, works: &[Work], comet: Option<&Path>) ->
                 check.push((entry, *h));
                 continue;
             }
-            let mut body = match &mut layered {
+            let body = match &mut layered {
                 Some(layer) => read_row_by_chunks(&mount, layer, &keys, entry)?,
                 None => read_row_by_chunks(&mount, &mut file, &keys, entry)?,
             };
-            if matches!(entry, 1127 | 1470) {
-                insert::categories(&mut body, works, false)
-                    .map_err(|e| format!("Category {entry} • {e}"))?;
-            } else {
-                let t = Schema::read(&body)?;
-                if entry == TEMPLATE && sam.is_some() && crate::card::cards(works).next().is_some()
-                {
-                    independent_palette(&mut body, &basis, &t)?;
-                }
-                insert::apply(entry, &mut body, &t, works, &materials)
-                    .map_err(|e| format!("{} {entry} • {e}", crate::tr("Таблица", "Table")))?;
-            }
-            let h = blake3::hash(&body);
-            let patch = BodyPatch {
-                base: BASE,
+            let schema = (!matches!(entry, 1127 | 1470))
+                .then(|| Schema::read(&body))
+                .transpose()?;
+            let (patch, plan) = plan_table(
+                &mut file,
+                &keys,
                 entry,
                 body,
-            };
-            let plan = plan_patch_with(&mut file, &keys, &patch, 32 << 20, &mut |_, _| true)?;
+                schema.as_ref(),
+                |body, placement| {
+                    let Some(t) = &schema else {
+                        return insert::categories(body, works, entry)
+                            .map_err(|e| format!("Category {entry} • {e}").into());
+                    };
+                    if entry == TEMPLATE
+                        && sam.is_some()
+                        && crate::card::cards(works).next().is_some()
+                    {
+                        independent_palette(body, &basis, t)?;
+                    }
+                    insert::apply(entry, body, t, works, &materials, &donor, placement).map_err(
+                        |e| format!("{} {entry} • {e}", crate::tr("Таблица", "Table")).into(),
+                    )
+                },
+            )?;
+            let h = blake3::hash(&patch.body);
             let parts = plan.comet_ranges().to_vec();
             edits.extend(parts.iter().cloned());
             check.push((entry, h));
-            if sam.is_none() && comet.is_some() && !matches!(entry, 422 | TEMPLATE | GLOBAL) {
+            if sam.is_none()
+                && comet.is_some()
+                && !matches!(entry, insert::DONOR | TEMPLATE | GLOBAL)
+            {
                 shared.insert(entry, (parts, h));
             }
         }

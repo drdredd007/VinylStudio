@@ -62,19 +62,24 @@ public sealed class Decal
 public sealed class Design
 {
     public const int Limit=80;
+    public const int DescriptionLimit=180;
+    const int AtlasLimit=24<<20;
     public int Version {get;set;}=1;
     public string Id {get;set;}=NewId();
     public string Name {get;set;}=T("Новая окраска","New livery");
+    public string Description {get;set;}="";
     public string Code {get;set;}="cometretro";
-    public string Mid {get;set;}="";
+    public string Mid {get;set;}=Slot.Separate;
     public string Base {get;set;}="#E1E5EA";
     public bool Primary {get;set;}
     public List<Decal> Layers {get;set;}=[];
+    public List<PartPaint> Parts {get;set;}=[];
     [JsonIgnore] public Dictionary<string,byte[]> Assets {get;set;}=new();
     public static string NewId()=>Guid.NewGuid().ToString("N");
     public Design Copy()
     {
         var copy=(Design)MemberwiseClone();copy.Layers=Layers.Select(s=>s.Copy()).ToList();
+        copy.Parts=[..Parts];
         copy.Assets=Layers.Select(s=>s.Asset).Where(s=>s.Length>0).Distinct().ToDictionary(k=>k,k=>Assets[k]);
         return copy;
     }
@@ -95,18 +100,22 @@ public sealed class Design
        ]
     };
     public static readonly JsonSerializerOptions Json=new(JsonSerializerDefaults.Web){WriteIndented=true};
-    public static bool IsId(string? s)=>s!=null&&Guid.TryParseExact(s,"N",out _);
+    public static bool IsId(string? s)=>s is {Length:32}&&Guid.TryParseExact(s,"N",out _);
     public static Color Parse(string s)
     {
-       if(s!=null && s.Length==7 && s[0]=='#' && uint.TryParse(s.AsSpan(1), NumberStyles.HexNumber,CultureInfo.InvariantCulture,out var k))
+       if(s!=null && s.Length==7 && s[0]=='#' && uint.TryParse(s.AsSpan(1), NumberStyles.AllowHexSpecifier,CultureInfo.InvariantCulture,out var k))
             return Color.FromRgb((byte)(k>>16),(byte)(k>>8),(byte)k);
        throw new InvalidDataException(T("Укажи цвет в формате #RRGGBB.","Enter a colour in #RRGGBB format."));
     }
     public void Validate()
     {
-        if(Version!=1||!IsId(Id)||string.IsNullOrWhiteSpace(Name)||Name.Length>80||Code is not {Length:>0 and <=60}||Mid==null||Layers==null||Layers.Count>Limit)
+        if(Version is not (1 or 2)||!IsId(Id)||string.IsNullOrWhiteSpace(Name)||Name.Length>80||Code is not {Length:>0 and <=60}||Mid==null||Layers==null||Layers.Count>Limit)
             throw new InvalidDataException(T("Проект повреждён или создан другой версией редактора.","This project is damaged or was created with a different version of the editor."));
+        Description??="";
+        if(Description.Length>DescriptionLimit)
+            throw new InvalidDataException(T("Сократи описание до 180 знаков.","Use up to 180 characters for the description."));
         Parse(Base);
+        PartPaint.Validate(Parts);
         foreach(var d in Layers){
            if(d==null||!Enum.IsDefined(d.Shape)||!Enum.IsDefined(d.Plane)||d.Text is not {Length:<=120}||d.Name is not {Length:<=80}||d.Asset==null
             || d.Font is <0 or >4||d.Width is <0.1 or >500 || d.Height is <0.1 or >500 || d.X is <-200 or >300 ||d.Y is <-200 or >300
@@ -123,19 +132,59 @@ public sealed class Design
           File.Move(part,path,true);
        } finally { if(File.Exists(part))File.Delete(part); }
     }
-    public void Save(string path)
+    public void Save(string path)=>Save(path,null);
+    // The exported project carries the exact texture used at publish time.
+    // A regular Save must not keep an atlas that predates the user's edits.
+    internal void Save(string path,byte[]? atlas)
     {
         Validate();
-        var assets=Copy().Assets;
+        if(atlas!=null)CheckAtlas(atlas);
+        // Old editors ignore unknown JSON fields. Reject opening a part project
+        // there to prevent accidentally saving it without its surface choices.
+        var saved=Copy();
+        saved.Version=saved.Parts.Count==0?1:2;
+        var assets=saved.Assets;
         if(assets.Values.Sum(x=>(long)x.Length)>48L<<20) throw new InvalidDataException(T("Изображения проекта занимают больше 48 МБ.","Project images exceed 48 MB."));
         Atomic(path,stream=>{
             using var zip=new ZipArchive(stream,ZipArchiveMode.Create,true);
-            using(var meta=zip.CreateEntry("design.json").Open())JsonSerializer.Serialize(meta,this,Json);
+            using(var meta=zip.CreateEntry("design.json").Open())JsonSerializer.Serialize(meta,saved,Json);
             foreach(var pair in assets){
               using var z=zip.CreateEntry("media/"+pair.Key,CompressionLevel.NoCompression).Open();
               z.Write(pair.Value);
             }
+            if(atlas!=null){
+              using var z=zip.CreateEntry("atlas.png",CompressionLevel.NoCompression).Open();
+              z.Write(atlas);
+            }
         });
+    }
+    static void CheckAtlas(byte[] png)
+    {
+        ReadOnlySpan<byte> header=[137,80,78,71,13,10,26,10,0,0,0,13,73,72,68,82,0,0,8,0,0,0,8,0];
+        if(png.Length is <32 or >AtlasLimit||!png.AsSpan().StartsWith(header))
+            throw new InvalidDataException(T("Нужна текстура PNG размером 2048 × 2048.","Expected a 2048 × 2048 PNG texture."));
+    }
+    internal static byte[] ReadAtlas(string project,string? legacyImage=null)
+    {
+        using var zip=ZipFile.OpenRead(project);
+        byte[] bytes;
+        if(zip.GetEntry("atlas.png") is {} atlas){
+            using var source=atlas.Open();
+            bytes=ReadExactly(source,atlas.Length,AtlasLimit);
+        }else if(legacyImage!=null){
+            Integration.Ordinary(legacyImage);
+            using var source=File.OpenRead(legacyImage);
+            bytes=ReadExactly(source,source.Length,AtlasLimit);
+        }else throw new InvalidDataException(T("В проекте отсутствует atlas.png.","The published project is missing atlas.png."));
+        CheckAtlas(bytes);
+        return bytes;
+    }
+    static byte[] ReadExactly(Stream stream,long length,int max)
+    {
+        if(length<0||length>max)throw new InvalidDataException(T("Слишком большой проект.","Project too large."));
+        var bytes=new byte[(int)length];stream.ReadExactly(bytes);
+        if(stream.ReadByte()!=-1)throw new InvalidDataException(T("Повреждённое вложение.","Damaged attachment."));
+        return bytes;
     }
     public static byte[] ReadAsset(string file)
     {
@@ -148,9 +197,8 @@ public sealed class Design
         long total=0;
         byte[] Read(string name,int max) {
             var entry=zip.GetEntry(name)??throw new InvalidDataException(T("В проекте отсутствует ","Missing project entry · ")+name);
-            if(entry.Length>max||(total+=entry.Length)>(49L<<20))throw new InvalidDataException(T("Слишком большой проект.","Project too large."));
-            using var s=entry.Open();var b=new byte[(int)entry.Length];s.ReadExactly(b);
-            if(s.ReadByte()!=-1)throw new InvalidDataException(T("Повреждённое вложение.","Damaged attachment."));return b;
+            if((total+=entry.Length)>(49L<<20))throw new InvalidDataException(T("Слишком большой проект.","Project too large."));
+            using var s=entry.Open();return ReadExactly(s,entry.Length,max);
         }
         var doc=JsonSerializer.Deserialize<Design>(Read("design.json",1<<20),Json)??throw new InvalidDataException(T("Пустой проект.","Empty project."));
         doc.Validate();

@@ -1,42 +1,100 @@
 //! Append livery and style records without changing the existing product.
-use super::{GLOBAL, Preset, Res, SIZES, Schema, VICE_VINYL, Work, hex, put, u32at, u64at, wide};
+use super::{
+    GLOBAL, Preset, Res, SIZES, Schema, Work, hex, put, u32at, u64at, wide, workshop_mask,
+};
 use std::collections::{BTreeMap, HashMap};
+mod diffuse;
 mod pool;
-use pool::{Pool, desc};
+mod part_colour;
+pub(super) use diffuse::{DIFFUSE, DONOR, Source};
+use pool::{ListInsert, Pool, desc};
+
+#[derive(Clone, Copy)]
+pub(super) enum Placement {
+    First,
+    Tight,
+}
 
 const BAD: &str = "Unsupported livery template";
 fn key(w: &Work, field: &str) -> Res<u32> {
     Ok(hex(&w.slot[field])? as u32)
 }
 
-fn vehicle(entry: u32, body: &mut [u8], s: &Schema, works: &[&Work]) -> Res<()> {
+// Shared stripe designs use the same shop bit on every car. A card based
+// on one should have exactly the same sale conditions as its siblings.
+fn card_shops(mask: u64) -> u64 {
+    if mask == 0x800 {
+        mask
+    } else {
+        workshop_mask(mask)
+    }
+}
+
+fn vehicle(
+    entry: u32,
+    body: &mut [u8],
+    s: &Schema,
+    works: &[&Work],
+    donor: &Source,
+    placement: Placement,
+) -> Res<()> {
     let mut pool = Pool::read(body)?;
-    let mut bookings = BTreeMap::<usize, Vec<u8>>::new();
+    let mut bookings = BTreeMap::<usize, ListInsert>::new();
     for &w in works {
         let c = w.card.as_ref().ok_or(BAD)?;
         let p = *s.cars.get(&key(w, "spec")?).ok_or(BAD)? + 40;
-        if s.mods.contains_key(&c.mid) || s.features.contains_key(&c.feature) {
+        if c.feature == c.diffuse_feature
+            || s.mods.contains_key(&c.mid)
+            || [c.feature, c.diffuse_feature]
+                .iter()
+                .any(|id| s.features.contains_key(id) || s.diffuse_features.contains_key(id))
+        {
             return Err("Duplicate vehicle record".into());
         }
-        bookings
+        let mut positions = s
+            .span(body, p, 4)?
+            .step_by(4)
+            .filter(|&i| u32at(body, i) == c.source_mid);
+        let at = positions.next().ok_or(BAD)? + 4 - s.span(body, p, 4)?.start;
+        let booking = bookings
             .entry(p)
-            .or_default()
-            .extend_from_slice(&c.mid.to_le_bytes());
+            .or_insert_with(|| ListInsert { at, data: vec![] });
+        if positions.next().is_some() || at != booking.at {
+            return Err("Ambiguous livery template".into());
+        }
+        booking.data.extend_from_slice(&c.mid.to_le_bytes());
+    }
+    let mut expected = BTreeMap::new();
+    for (&p, ids) in &bookings {
+        let original = &body[s.span(body, p, 4)?];
+        expected.insert(
+            p,
+            [&original[..ids.at], &ids.data, &original[ids.at..]].concat(),
+        );
     }
     if entry == GLOBAL {
         pool.share(&[(0x6442e507, 8)], HashMap::new())?;
-        for (&p, ids) in &bookings {
+        for (p, ids) in bookings {
             let mut list = body[s.span(body, p, 4)?].to_vec();
-            list.extend_from_slice(ids);
+            ids.apply(&mut list, 4)?;
             pool.set_list(p, &list)?;
         }
     } else {
         let mut extra = HashMap::new();
-        for (&p, ids) in &bookings {
-            extra.insert(pool.site(p)?, ids.clone());
+        for (p, ids) in bookings {
+            extra.insert(pool.site(p)?, ids);
         }
-        pool.share(&[(0x6442e507, 8), (0x4a, 4)], extra)?;
+        // Share identical immutable lists from leaves to parents. The next
+        // pass sees the canonical child descriptors written by the previous
+        // one. Each pass checks the old partition and every resulting slice.
+        pool.share(&[(0x6442e507, 8), (0x4a, 4), (0x11, 1)], extra)?;
+        pool.share(&[(0xb4e27fcc, 16), (0x5c, 16)], HashMap::new())?;
+        pool.share(&[(0x3aace08d, 64)], HashMap::new())?;
+        pool.share_lookup_tables()?;
     }
+    pool.prepare_source(body, donor)?;
+    let targets = part_colour::mark_targets(body, s, &mut pool, works)?;
+    let source_anchor = donor.anchor(s);
     let mut added = vec![];
     for &w in works {
         let c = w.card.as_ref().ok_or(BAD)?;
@@ -47,41 +105,53 @@ fn vehicle(entry: u32, body: &mut [u8], s: &Schema, works: &[&Work]) -> Res<()> 
         if u32at(&m, 32) != 0 || u32at(&m, 48) as u64 != w.slot["count"].as_u64().ok_or(BAD)? {
             return Err(BAD.into());
         }
-        // Secondary accessories from the stock template are intentionally
-        // omitted. This product installs only the new custom paint layer.
+        // The extra colour features never buy, install or replace equipment.
         put(&mut m, 8, c.mid);
         put(&mut m, 16, c.item);
-        wide(&mut m, 64, VICE_VINYL);
-        desc(&mut m, 48, 1, pool.append(0x4a, &c.feature.to_le_bytes())?);
+        let shops = card_shops(u64at(&m, 64));
+        wide(&mut m, 64, shops);
+        let links = part_colour::links(w)?;
+        desc(&mut m, 48, links.len()/4, pool.append(0x4a, &links)?);
         put(&mut f, 8, c.feature);
         put(&mut f, 16, c.style);
-        added.push(pool.append(0x44cc9d8c, &f)?);
-        added.push(pool.append(0x0caef606, &m)?);
+        let d = donor.record(c.diffuse_feature, c.feature);
+        added.push((fp, pool.append(0x44cc9d8c, &f)?));
+        added.push((source_anchor.unwrap_or(fp), pool.append(DIFFUSE, &d)?));
+        added.push((mp, pool.append(0x0caef606, &m)?));
     }
-    pool.register(&added)?;
-    pool.write(body)?;
+    pool.register_after(&added)?;
+    pool.write(body, placement)?;
     let new = Schema::read(body)?;
+    donor.check(body)?;
+    part_colour::verify_targets(body, &new, &targets)?;
     if new.mods.len() != s.mods.len() + works.len()
         || new.features.len() != s.features.len() + works.len()
+        || new.diffuse_features.len() != s.diffuse_features.len() + works.len()
     {
         return Err(BAD.into());
     }
     for &w in works {
         let c = w.card.as_ref().ok_or(BAD)?;
-        let spec = *new.cars.get(&key(w, "spec")?).ok_or(BAD)?;
+        // Check the original offering again, including its stock feature,
+        // sale conditions and vehicle membership, after all relocations.
+        new.product(body, w, false)?;
+        let spec_id = key(w, "spec")?;
+        let spec = *new.cars.get(&spec_id).ok_or(BAD)?;
         let m = *new.mods.get(&c.mid).ok_or(BAD)?;
         let f = *new.features.get(&c.feature).ok_or(BAD)?;
-        let ids = new
-            .span(body, spec + 40, 4)?
-            .step_by(4)
-            .map(|p| u32at(body, p))
-            .collect::<Vec<_>>();
-        if !ids.contains(&c.source_mid)
-            || ids.iter().filter(|&&id| id == c.mid).count() != 1
+        let d = *new.diffuse_features.get(&c.diffuse_feature).ok_or(BAD)?;
+        let ids = &body[new.span(body, spec + 40, 4)?];
+        let links = part_colour::links(w)?;
+        if ids != expected[&(s.cars[&spec_id] + 40)]
+            || ids.chunks_exact(4).filter(|v| u32at(v, 0) == c.mid).count() != 1
             || u32at(body, m + 16) != c.item
             || u32at(body, m + 12) != super::MENU
-            || u64at(body, m + 64) != VICE_VINYL
-            || body[new.span(body, m + 48, 4)?] != c.feature.to_le_bytes()
+            || u32at(body, m + 24) != key(w, "category")?
+            || u32at(body, m + 52) as usize != links.len()/4
+            || u64at(body, m + 64) != card_shops(w.slot["mask"].as_u64().ok_or(BAD)?)
+            || body[new.span(body, m + 48, 4)?] != links
+            || body[d..d + 48] != donor.record(c.diffuse_feature, c.feature)
+            || u32at(body, f + 28) != 1
             || u32at(body, f + 16) != c.style
             || u32at(body, *new.mods.get(&c.source_mid).ok_or(BAD)? + 16) != c.source
         {
@@ -135,10 +205,11 @@ fn styles(body: &mut [u8], s: &Schema, works: &[&Work], preset: &Preset) -> Res<
         put(&mut head, 8, c.style);
         wide(&mut head, 24, w.keys[0]);
         wide(&mut head, 32, w.keys[1]);
-        added.push(pool.append(0xb07176ab, &head)?);
+        let original = *s.style.get(&key(w, "style")?).ok_or(BAD)?;
+        added.push((original, pool.append(0xb07176ab, &head)?));
     }
-    pool.register(&added)?;
-    pool.write(body)?;
+    pool.register_after(&added)?;
+    pool.write(body, Placement::First)?;
     let new = Schema::read(body)?;
     if new.style.len() != s.style.len() + works.len() {
         return Err(BAD.into());
@@ -149,6 +220,7 @@ fn styles(body: &mut [u8], s: &Schema, works: &[&Work], preset: &Preset) -> Res<
         if !new.style.contains_key(&key(w, "style")?)
             || u64at(body, q + 24) != w.keys[0]
             || u64at(body, q + 32) != w.keys[1]
+            || body[q + 152..q + 164] != preset.head[152..164]
         {
             return Err("Invalid style reference".into());
         }
@@ -167,6 +239,8 @@ pub(super) fn apply(
     s: &Schema,
     all: &[Work],
     materials: &[Preset; 2],
+    donor: &Source,
+    placement: Placement,
 ) -> Res<()> {
     let active = |w: &&Work| w.card.is_some();
     let row = |w: &Work, k: &str| w.car[k].as_u64() == Some(entry as u64);
@@ -194,7 +268,7 @@ pub(super) fn apply(
         }
     }
     if !cars.is_empty() {
-        vehicle(entry, body, s, &cars)?;
+        vehicle(entry, body, s, &cars, donor, placement)?;
     }
     if !paints.is_empty() {
         styles(body, s, &paints, &materials[0])?;
@@ -204,7 +278,8 @@ pub(super) fn apply(
 
 // The category order is duplicated in the base definitions and two
 // packaged indexes. Preserve all stock rows and append the new product IDs.
-pub(super) fn categories(body: &mut [u8], works: &[Work], base_game: bool) -> Res<()> {
+pub(super) fn categories(body: &mut [u8], works: &[Work], entry:u32) -> Res<()> {
+    let base_game=entry==476;
     let sites = |bytes: &[u8]| -> Res<BTreeMap<u32, (usize, Vec<u8>)>> {
         let mut map = BTreeMap::new();
         let data = super::gta6::read_model(bytes, &[])?.data_blocks;
@@ -235,7 +310,7 @@ pub(super) fn categories(body: &mut [u8], works: &[Work], base_game: bool) -> Re
     };
     let mut before = sites(body)?;
     let mut blocks = Pool::read(body)?;
-    let mut add = HashMap::<_, Vec<u8>>::new();
+    let mut add = HashMap::<_, ListInsert>::new();
     for w in works {
         let Some(c) = &w.card else { continue };
         let (p, v) = before.get_mut(&key(w, "category")?).ok_or(BAD)?;
@@ -245,12 +320,18 @@ pub(super) fn categories(body: &mut [u8], works: &[Work], base_game: bool) -> Re
             return Err("Category mismatch".into());
         }
         add.entry(blocks.site(*p)?)
-            .or_default()
+            .or_insert_with(|| ListInsert {
+                at: v.len(),
+                data: vec![],
+            })
+            .data
             .extend_from_slice(&c.mid.to_le_bytes());
         v.extend_from_slice(&c.mid.to_le_bytes());
     }
     blocks.share(&[(0x4a, 4)], add)?;
-    blocks.write(body)?;
+    let pending = part_colour::register(body, &mut blocks, works, entry)?;
+    blocks.write(body, Placement::First)?;
+    pending.verify(body)?;
     let after = sites(body)?;
     if before.len() != after.len()
         || before
@@ -262,78 +343,5 @@ pub(super) fn categories(body: &mut [u8], works: &[Work], base_game: bool) -> Re
     Ok(())
 }
 
-/// Optional offline test for contributors with a matching installation.
-/// Reads each vehicle once. No game, launcher or driver is started.
 #[cfg(test)]
-#[test]
-#[ignore = "Set VINYL_CATALOG_GAME to a compatible Game directory"]
-fn catalogue_roundtrip() -> Res<()> {
-    use super::{BASE, File, Gta6Mount, GtaViKeys, TEMPLATE, open_at, read_row_by_chunks};
-    use serde_json::{Value, json};
-    let game = std::path::PathBuf::from(
-        std::env::var_os("VINYL_CATALOG_GAME").ok_or("Missing game path")?,
-    );
-    let mut file = File::open(game.join("packs.rpf"))?;
-    let keys = GtaViKeys::for_install_with(None, Some(&game.join("game_scarlett_master.exe")))?
-        .ok_or("Missing compatible game")?;
-    let mount = Gta6Mount {
-        base: BASE,
-        archive: open_at(&mut file, BASE, &keys)?,
-    };
-    let mut read =
-        |entry| -> Res<Vec<u8>> { Ok(read_row_by_chunks(&mount, &mut file, &keys, entry)?) };
-    let mut verify = File::open(game.join("packs.rpf"))?;
-    let sample = read(TEMPLATE)?;
-    let materials = [Preset::new(&sample, false)?, Preset::new(&sample, true)?];
-    let catalogue: Vec<Value> = serde_json::from_slice(include_bytes!("../vehicles.json"))?;
-    let mut errors = vec![];
-    for (number, car) in catalogue.iter().enumerate() {
-        if number % 20 == 0 {
-            eprintln!("Verifying vehicle tables {number} / {}", catalogue.len());
-        }
-        let slot = &car["slots"][0];
-        let id = "00000000000000000000000000000001";
-        let mock = json!({"name":"Example","id":id,"code":car["code"],"token":0});
-        let mut card = crate::card::Card::from_work(&mock, slot)?.unwrap();
-        card.item = 0xaabbccdd;
-        let works = [Work {
-            id,
-            car,
-            slot,
-            keys: [0xfff6000011111111, 0xfff6000011111113],
-            primary: false,
-            card: Some(card),
-        }];
-        for field in ["specEntry", "stylesEntry"] {
-            let entry = car[field].as_u64().unwrap() as u32;
-            let mut body = read(entry)?;
-            let t = Schema::read(&body)?;
-            if let Err(e) = apply(entry, &mut body, &t, &works, &materials) {
-                errors.push(format!("{} • {} • {e}", car["code"], field));
-                continue;
-            }
-            if std::env::var_os("VINYL_CHECK_SIZE").is_some() {
-                let patch = super::BodyPatch {
-                    base: BASE,
-                    entry,
-                    body,
-                };
-                if let Err(e) =
-                    super::plan_patch_with(&mut verify, &keys, &patch, 32 << 20, &mut |_, _| true)
-                {
-                    errors.push(format!("{} • {field} • {e}", car["code"]));
-                }
-            }
-        }
-    }
-    for msg in &errors {
-        eprintln!("{msg}");
-    }
-    assert!(
-        errors.is_empty(),
-        "{} failed entries for {} models",
-        errors.len(),
-        catalogue.len()
-    );
-    Ok(())
-}
+mod tests;

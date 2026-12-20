@@ -5,11 +5,28 @@ OpenRage or-io, or-kraken, or-io-macros 0.2.0 — MIT. Copyright (c) 2026 OpenRa
 See OpenRage-LICENSE.txt for the license text.
 The OpenRage reader is built with a local, optional compression cache and the existing read-only mod helpers.
 Meshes and in-game labels are read locally from the selected installation.
-VinylHost uses the optional Dokan v2 system runtime via its public API.
-Dokan project, Copyright Dokan contributors. https://github.com/dokan-dev/dokany
-Dokan headers are separate verified build inputs. The DLL, installer and driver are not redistributed.
-The dynamically loaded runtime remains replaceable under its original terms.
-https://github.com/dokan-dev/dokany/tree/v2.3.1.1000
+VinylStudio.asi uses windows-sys 0.61.2 and windows-link 0.2.1 from Microsoft.
+MIT License
+
+Copyright (c) Microsoft Corporation.
+
+Permission is hereby granted, free of charge, to any person obtaining a copy
+of this software and associated documentation files (the "Software"), to deal
+in the Software without restriction, including without limitation the rights
+to use, copy, modify, merge, publish, distribute, sublicense, and/or sell
+copies of the Software, and to permit persons to whom the Software is
+furnished to do so, subject to the following conditions:
+
+The above copyright notice and this permission notice shall be included in all
+copies or substantial portions of the Software.
+
+THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
+IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
+FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
+AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
+LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
+OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
+SOFTWARE
 
 adler2-2.0.1   0BSD OR MIT OR Apache-2.0  Jonas Schievink <jonasschievink@gmail.com>, oyvindln <oyvindln@users.noreply.github.com>    [1, 2, 3]
 aes-0.8.4   MIT OR Apache-2.0  RustCrypto Developers    [4, 5]

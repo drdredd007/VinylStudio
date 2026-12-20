@@ -1,5 +1,5 @@
 namespace VinylStudio;
-public readonly record struct Face(int A,int B,int C,byte Kind);
+public readonly record struct Face(int A,int B,int C,byte Kind,byte Part=0);
 public sealed class Vehicle
 {
     public readonly Surface[] Vertices;
@@ -10,7 +10,7 @@ public sealed class Vehicle
     public float Aspect(Plane plane)=>plane switch {
        Plane.Top=>Size.X/Size.Y,Plane.Tail or Plane.Hood=>Size.X/Size.Z,Plane.Atlas=>1,_=>Size.Y/Size.Z
     };
-    public Vehicle(byte[] data)
+    public Vehicle(byte[] data,bool attachment=false)
     {
         using var s=new MemoryStream(data,false);
         using var b=new BinaryReader(s);
@@ -34,14 +34,16 @@ public sealed class Vehicle
            for(int i=0;i<f;i++){
               int a=first+Count(m-1),q=first+Count(m-1),c=first+Count(m-1);
               byte k=b.ReadByte();faces.Add(new(a,q,c,k));
-              if(k==1){
+              if(k==1||attachment){
                  var p1=verts[a].P;var p2=verts[q].P;var p3=verts[c].P;
                  min=Vector3.Min(min,Vector3.Min(p1,Vector3.Min(p2,p3)));
                  max=Vector3.Max(max,Vector3.Max(p1,Vector3.Max(p2,p3)));
               }
            }
         }
-        if(faces.Count!=nt||s.Position!=s.Length||min.X>=max.X||min.Y>=max.Y||min.Z>=max.Z)throw new InvalidDataException(T("Нет окрашиваемых деталей.","No paintable parts."));
+        if(faces.Count!=nt||s.Position!=s.Length||min.X>max.X||min.Y>max.Y||min.Z>max.Z||
+           (!attachment&&(min.X==max.X||min.Y==max.Y||min.Z==max.Z))||attachment&&Wheels.Length!=0)
+            throw new InvalidDataException(T("Нет окрашиваемых деталей.","No paintable parts."));
         Min=min;Size=Vector3.Max(max-min,new(.02f));
         float r=Math.Clamp(Size.X*.18f,.255f,.485f);
         if(Wheels.Length==2)r=.312f;
@@ -79,13 +81,36 @@ public sealed class Vehicle
         }
         Vertices=verts.ToArray();Faces=faces.ToArray();
     }
+    // Keep projection bounds anchored to the body when tuning parts extend it.
+    // Kind 7 is painted in the viewport without ever occupying body UV space.
+    internal Vehicle(Vehicle body,(Vehicle? Mesh,bool Atlas)[] parts)
+    {
+        Min=body.Min;Size=body.Size;Wheels=body.Wheels;Ground=body.Ground;
+        int nv=body.Vertices.Length+parts.Sum(p=>p.Mesh?.Vertices.Length??0);
+        int nf=body.Faces.Length+parts.Sum(p=>p.Mesh?.Faces.Length??0);
+        if(nv>2400000||nf>3600000||parts.Length>24)
+            throw new InvalidDataException(T("Слишком много деталей для предпросмотра.","Too many parts to preview."));
+        Vertices=new Surface[nv];Faces=new Face[nf];
+        body.Vertices.CopyTo(Vertices,0);body.Faces.CopyTo(Faces,0);
+        int start=body.Vertices.Length,cursor=body.Faces.Length;
+        for(int i=0;i<parts.Length;i++){
+            if(parts[i].Mesh is not {} mesh)continue;
+            mesh.Vertices.CopyTo(Vertices,start);
+            foreach(var f in mesh.Faces){
+                bool maps=parts[i].Atlas&&f.Kind==1;
+                byte kind=f.Kind is 1 or 7?(byte)(maps?1:7):f.Kind;
+                Faces[cursor++]=new(f.A+start,f.B+start,f.C+start,kind,(byte)(i+1));
+            }
+            start+=mesh.Vertices.Length;
+        }
+    }
     public Surface Interpolate(Face face,float u,float v)
     {
         ref readonly var a=ref Vertices[face.A];ref readonly var b=ref Vertices[face.B];ref readonly var c=ref Vertices[face.C];
         float w=1-u-v;
         Vector3 n=w*a.N+u*b.N+v*c.N;
         if(n.LengthSquared()>0.00001f)n=Vector3.Normalize(n);
-        return new(w*a.P+u*b.P+v*c.P,n,w*a.Uv+u*b.Uv+v*c.Uv);
+        return new(w*a.P+u*b.P+v*c.P,n,w*a.Uv+u*b.Uv+v*c.Uv,face.Part);
     }
 }
 public readonly struct Tri
@@ -183,9 +208,9 @@ public static class Atlas
        pixels[0]=pixels[n-1]=pixels[n*(n-1)]=pixels[n*n-1]=0;
        return pixels;
    }
-   public static byte[] Png(Vehicle car,Artwork art,bool template=false){
+   public static byte[] Png(Vehicle car,Artwork art,bool template=false,bool materialOnly=false){
        var px=Bake(car,art,Dimension,template);
-       if(!px.Any(x=>x>>24>8))throw new InvalidOperationException(T("На кузове нет видимого рисунка. Проверь сторону и положение слоёв.","No visible artwork on the body. Check layer position and projection."));
+       if(!materialOnly&&!px.Any(x=>x>>24>8))throw new InvalidOperationException(T("На кузове нет видимого рисунка. Проверь сторону и положение слоёв.","No visible artwork on the body. Check layer position and projection."));
        return Encode(Dimension,Dimension,px);
    }
 }

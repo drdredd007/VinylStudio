@@ -9,11 +9,19 @@ use or_io::{
     gta6::headerless::*,
 };
 use serde_json::Value;
-use std::{fs::File, io::Write, path::Path};
+use std::{
+    fs::File,
+    io::Write,
+    path::{Path, PathBuf},
+};
+pub mod accessories;
+
 pub struct Cars {
     source: File,
+    packs: PathBuf,
     keys: GtaViKeys,
     current: Option<Gta6Mount>,
+    solid: accessories::Cache,
 }
 impl Cars {
     pub fn open(game: &Path) -> Res<Self> {
@@ -21,11 +29,13 @@ impl Cars {
             .ok_or("No installed resources")?;
         Ok(Self {
             source: File::open(game.join("levels.rpf"))?,
+            packs: game.join("packs.rpf"),
             keys,
             current: None,
+            solid: Default::default(),
         })
     }
-    pub fn model(&mut self, c: &Value, diagnostic: bool, mut dest: impl Write) -> Res<String> {
+    fn mount_car(&mut self, c: &Value) -> Res<usize> {
         let base = c["base"].as_u64().ok_or("mount")?;
         if self.current.as_ref().map(|m| m.base) != Some(base) {
             self.current = Some(Gta6Mount {
@@ -39,19 +49,44 @@ impl Cars {
         if e.name64 != hex(&c["high"])? {
             return Err("Other vehicle version".into());
         }
-        let split = m.archive.entry_extras()[i]
+        Ok(i)
+    }
+
+    fn geometry_data(&mut self, i: usize) -> Res<(Vec<u8>, usize)> {
+        let m = self.current.as_ref().ok_or("Missing vehicle archive")?;
+        Self::geometry_at(&mut self.source, m, &self.keys, i)
+    }
+
+    fn geometry_at(
+        source: &mut File,
+        m: &Gta6Mount,
+        keys: &GtaViKeys,
+        i: usize,
+    ) -> Res<(Vec<u8>, usize)> {
+        let e = m.archive.entries.get(i).ok_or("Model index")?;
+        let split = m
+            .archive
+            .entry_extras()
+            .get(i)
+            .ok_or("Model metadata")?
             .nested
             .ok_or("Not model data")?
             .virtual_size as usize
             & !15;
         let bytes = if e.cipher.is_some() {
-            m.read_entry_decrypted(&mut self.source, e, &self.keys)?
+            m.read_entry_decrypted(source, e, keys)?
         } else {
-            m.read_entry(&mut self.source, e)?
+            m.read_entry(source, e)?
         };
         if split >= bytes.len() {
             return Err("Missing geometry".into());
         }
+        Ok((bytes, split))
+    }
+
+    pub fn model(&mut self, c: &Value, diagnostic: bool, mut dest: impl Write) -> Res<String> {
+        let i = self.mount_car(c)?;
+        let (bytes, split) = self.geometry_data(i)?;
         let (a, b) = bytes.split_at(split);
         let drawable = read_drawable_with_bound(a, Some(b))?.drawable;
         let code = c["code"].as_str().ok_or("code")?;

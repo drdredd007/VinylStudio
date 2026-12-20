@@ -113,6 +113,27 @@ def prepare(src: Path):
         }
     }
 """ + anchor)
+            # A busy PC can exhaust the reader's time estimate before the
+            # 256 KiB pass for a tight localized product dictionary. Give
+            # these small tables one bounded, reproducible attempt first.
+            anchor = "    let Some(optimal) = optimal_parse(content, zlib, go) else {"
+            if text.count(anchor) != 1:
+                raise ValueError("Unexpected compression fallback")
+            text = text.replace(anchor, """    if content.len() <= 512 * 1024
+        && content.get(16..20) == Some(b"0DRP")
+        && content.get(20..24) == Some(&122u32.to_le_bytes())
+    {
+        if let Some(options) = parse_options(48, 12, zopfli::Options::default().maximum_block_splits) {
+            let cuts = even_cuts(content.len(), 256 * 1024);
+            let Some(stream) = parse_with(content, zlib, options, &cuts, go) else {
+                return Err((shortest, usize::MAX, None));
+            };
+            if let Some(out) = fill(&stream, zlib, len) {
+                return Ok((out, stream.len(), true));
+            }
+        }
+    }
+""" + anchor)
             body = (text + """
 impl PatchPlan {
     pub fn comet_ranges(&self) -> &[(u64, Vec<u8>)] { &self.writes }

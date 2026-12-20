@@ -69,6 +69,7 @@ public partial class MainWindow
     }
     void ChooseTool(EditTool next)
     {
+        if(next!=EditTool.Pointer&&PartsVisible)CloseParts();
         if(drag!=null)Stage.ReleaseMouseCapture();
         if(tools[next].IsChecked!=true){tools[next].IsChecked=true;return;}
         tool=next;
@@ -90,7 +91,13 @@ public partial class MainWindow
     }
     void UpdateToolHints()
     {
+        if(samplingPart){
+            StageHints.Text=T("ЛКМ · взять цвет с кузова     Esc · отмена","Left · sample body colour     Esc · cancel");
+            if(drag==null)Stage.Cursor=Cursors.Cross;
+            return;
+        }
         var action=tool switch {
+            EditTool.Pointer when PartsVisible=>T("ЛКМ · выбрать деталь","Left · pick part"),
             EditTool.Pointer=>T("ЛКМ · выбрать слой","Left · pick layer"),
             EditTool.Rotate=>T("ЛКМ · вращать слой     Shift · шаг 15°","Left · rotate layer     Shift · snap 15°"),
             EditTool.Scale=>T("ЛКМ · изменить размер","Left · scale layer"),

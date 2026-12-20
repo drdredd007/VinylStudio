@@ -15,7 +15,56 @@
     <Button Style="{StaticResource Glyph}" Content="&#xE8E5;" ToolTip="{local:Loc OpenProject}" Click="OpenClick"/>
     <Button Style="{StaticResource Glyph}" Content="&#xE713;" ToolTip="{local:Loc Settings}" Click="SettingsClick"/>
    </StackPanel>
-   <TextBox x:Name="TitleBox" Grid.Column="1" Background="#15181B" Foreground="#F6F7F9" FontSize="14" MaxLength="80" Height="34" MaxWidth="340" HorizontalAlignment="Stretch" VerticalAlignment="Center" ToolTip="{local:Loc Title}" TextChanged="RenameProject"/>
+   <Grid Grid.Column="1" MaxWidth="448" VerticalAlignment="Center">
+    <Grid.RowDefinitions><RowDefinition Height="27"/><RowDefinition Height="25"/></Grid.RowDefinitions>
+    <TextBox x:Name="TitleBox" Foreground="#F6F7F9" FontSize="14" FontWeight="SemiBold" MaxLength="80" MinHeight="0" Padding="9,1"
+             AutomationProperties.Name="{local:Loc Title}" ToolTip="{local:Loc TitleTip}" TextChanged="RenameProject"/>
+    <Grid Grid.Row="1" Margin="0,2,0,0">
+     <Grid.ColumnDefinitions><ColumnDefinition/><ColumnDefinition Width="Auto"/></Grid.ColumnDefinitions>
+     <TextBox x:Name="DescriptionBox" MaxLength="{x:Static local:Design.DescriptionLimit}" MinHeight="0" Padding="9,1"
+              FontSize="12" Foreground="#CBD3D9" AcceptsReturn="False" TextWrapping="NoWrap"
+              AutomationProperties.Name="{local:Loc Description}" TextChanged="ChangeDescription">
+      <TextBox.ToolTip>
+       <ToolTip DataContext="{Binding PlacementTarget, RelativeSource={RelativeSource Self}}">
+        <StackPanel MaxWidth="340">
+         <TextBlock Text="{Binding Text}" TextWrapping="Wrap">
+          <TextBlock.Style>
+           <Style TargetType="TextBlock">
+            <Setter Property="Margin" Value="0,0,0,4"/>
+            <Style.Triggers>
+             <DataTrigger Binding="{Binding Text}" Value=""><Setter Property="Visibility" Value="Collapsed"/></DataTrigger>
+            </Style.Triggers>
+           </Style>
+          </TextBlock.Style>
+         </TextBlock>
+         <TextBlock Text="{local:Loc DescriptionTip}" TextWrapping="Wrap" FontSize="12"/>
+        </StackPanel>
+       </ToolTip>
+      </TextBox.ToolTip>
+     </TextBox>
+     <TextBlock Text="{local:Loc DescriptionHint}" IsHitTestVisible="False" Margin="10,0" FontSize="12" Foreground="{StaticResource Muted}">
+      <TextBlock.Style>
+       <Style TargetType="TextBlock" BasedOn="{StaticResource {x:Type TextBlock}}">
+        <Setter Property="Visibility" Value="Collapsed"/>
+        <Style.Triggers>
+         <DataTrigger Binding="{Binding Text,ElementName=DescriptionBox}" Value=""><Setter Property="Visibility" Value="Visible"/></DataTrigger>
+        </Style.Triggers>
+       </Style>
+      </TextBlock.Style>
+     </TextBlock>
+     <TextBlock Grid.Column="1" Text="{Binding Text.Length,ElementName=DescriptionBox,StringFormat={}{0}/180}" Margin="7,0,0,0" FontSize="11">
+      <TextBlock.Style>
+       <Style TargetType="TextBlock" BasedOn="{StaticResource {x:Type TextBlock}}">
+        <Setter Property="Visibility" Value="Collapsed"/><Setter Property="Foreground" Value="{StaticResource Muted}"/>
+        <Style.Triggers>
+         <DataTrigger Binding="{Binding IsKeyboardFocused,ElementName=DescriptionBox}" Value="True"><Setter Property="Visibility" Value="Visible"/></DataTrigger>
+         <DataTrigger Binding="{Binding Text.Length,ElementName=DescriptionBox}" Value="{x:Static local:Design.DescriptionLimit}"><Setter Property="Foreground" Value="{StaticResource Acid}"/></DataTrigger>
+        </Style.Triggers>
+       </Style>
+      </TextBlock.Style>
+     </TextBlock>
+    </Grid>
+   </Grid>
    <StackPanel Orientation="Horizontal" Grid.Column="2" VerticalAlignment="Center" Margin="12,0,18,0">
      <Button Content="{local:Loc Save}" Style="{StaticResource Ghost}" ToolTip="Ctrl+S" Click="SaveClick"/>
      <Button Content="{local:Loc Copy}" Style="{StaticResource Ghost}" ToolTip="{local:Loc SaveAs}" Click="SaveCopyClick"/>
@@ -45,6 +94,13 @@
       <DockPanel Margin="2,0,0,9"><TextBlock DockPanel.Dock="Right" Text="147" x:Name="ModelCount" Style="{StaticResource Cap}"/><TextBlock Text="{local:Loc Vehicle}" Style="{StaticResource Cap}"/></DockPanel>
       <Button x:Name="ModelPicker" Padding="10,9" HorizontalContentAlignment="Stretch" Click="ModelClick">
        <DockPanel><TextBlock DockPanel.Dock="Right" Text="&#xE70D;" FontSize="11" FontFamily="Segoe MDL2 Assets" Margin="4,0,0,0"/><TextBlock x:Name="ModelName" Text="{local:Loc ChooseVehicle}"/></DockPanel>
+      </Button>
+      <Button x:Name="PartsButton" Click="ShowParts" HorizontalContentAlignment="Stretch" Margin="0,6,0,0" Padding="10,7" ToolTip="{local:Loc PartsTip}">
+       <DockPanel>
+        <TextBlock x:Name="PartCount" DockPanel.Dock="Right" Foreground="{StaticResource Acid}" FontFamily="Consolas" VerticalAlignment="Center"/>
+        <Path Data="M1,3 H19 L17,7 H3 Z M6,7 L5,12 M14,7 L15,12 M3,12 H17" Stroke="{StaticResource Acid}" StrokeThickness="1.5" StrokeLineJoin="Round" Margin="0,0,9,0" VerticalAlignment="Center"/>
+        <TextBlock Text="{local:Loc BodyParts}"/>
+       </DockPanel>
       </Button>
       <Separator/>
       <TextBlock Text="{local:Loc AddLayer}" Style="{StaticResource Cap}" Margin="2,0,0,8"/>
@@ -142,7 +198,52 @@
    <Border x:Name="Inspector" Grid.Column="2" Background="{StaticResource Panel}" BorderBrush="{StaticResource Line}" BorderThickness="1,1,0,0" Padding="14,15,12,10">
     <Grid>
      <Grid.RowDefinitions><RowDefinition/><RowDefinition Height="Auto"/></Grid.RowDefinitions>
-     <ScrollViewer VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled">
+     <ScrollViewer x:Name="PartPanel" Visibility="Collapsed" VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled">
+      <StackPanel Margin="1,0,3,2">
+       <DockPanel Margin="0,0,0,12">
+        <Button Style="{StaticResource Ghost}" DockPanel.Dock="Right" Content="{local:Loc PartsDone}" Padding="7,3" MinHeight="24" FontSize="12" Foreground="{StaticResource Acid}" Click="FinishParts"/>
+        <TextBlock Text="{local:Loc BodyParts}" FontSize="17" VerticalAlignment="Center" FontWeight="SemiBold"/>
+       </DockPanel>
+       <TextBlock Text="{local:Loc PartGroup}" Style="{StaticResource Cap}" Margin="0,2,0,6"/>
+       <ComboBox x:Name="PartGroups" SelectionChanged="PartGroupChanged"/>
+       <TextBlock Text="{local:Loc PartModel}" Style="{StaticResource Cap}" Margin="0,16,0,6"/>
+       <ComboBox x:Name="PartModels" SelectionChanged="PartVariantChanged"/>
+       <TextBlock x:Name="PartNotice" Style="{StaticResource Note}" Margin="0,9,0,2" LineHeight="17"/>
+       <StackPanel x:Name="PartOptions">
+        <Separator/>
+        <DockPanel Margin="0,0,0,10">
+         <Button Style="{StaticResource Ghost}" DockPanel.Dock="Right" Content="{local:Loc PartView}" Click="FramePart" Padding="4,2" MinHeight="22" FontSize="12" Foreground="{StaticResource Acid}"/>
+         <TextBlock Text="{local:Loc PartFinish}" Style="{StaticResource Cap}" VerticalAlignment="Center"/>
+        </DockPanel>
+        <UniformGrid Columns="3" Margin="-2,0,-2,0">
+         <Button x:Name="PartStock" Tag="Stock" Content="{local:Loc PartStock}" Margin="2,0" FontSize="12" Padding="2,8" Click="FinishSelected"/>
+         <Button x:Name="PartSolid" Tag="Solid" Content="{local:Loc PartSolid}" Margin="2,0" FontSize="12" Padding="2,8" Click="FinishSelected"/>
+         <Button x:Name="PartLivery" Tag="Livery" Content="{local:Loc PartLivery}" Margin="2,0" FontSize="12" Padding="2,8" Click="FinishSelected"/>
+        </UniformGrid>
+        <TextBlock x:Name="FinishNotice" Style="{StaticResource Note}" Margin="0,10,0,2" LineHeight="17"/>
+        <StackPanel x:Name="PartPalette" Margin="0,12,0,0">
+         <DockPanel>
+          <TextBox x:Name="PartHex" DockPanel.Dock="Right" Width="86" FontFamily="Consolas" MaxLength="7" LostFocus="PartHexEdited" Margin="6,0,0,0" ToolTip="{local:Loc PaintHex}"/>
+          <Button x:Name="PartChip" Height="33" Click="PartColorPicker" BorderBrush="#9CA5AC" ToolTip="{local:Loc PartColor}">
+           <TextBlock FontFamily="Segoe MDL2 Assets" FontSize="14" Text="&#xE790;"/>
+          </Button>
+         </DockPanel>
+         <Button x:Name="SamplePartColor" Click="SamplePart" Margin="0,7,0,12" Padding="5,7">
+          <StackPanel Orientation="Horizontal">
+           <Path Data="M3,10 L11,2 L14,5 L6,13 L2,14 Z M9,2 L14,7" Stroke="{StaticResource Acid}" StrokeThickness="1.6" StrokeLineJoin="Round" VerticalAlignment="Center" Margin="0,0,7,0"/>
+           <TextBlock Text="{local:Loc PartSample}"/>
+          </StackPanel>
+         </Button>
+         <TextBlock Text="{local:Loc PartColors}" Style="{StaticResource Cap}" Margin="0,3,0,6"/>
+         <UniformGrid x:Name="PartSwatches" Columns="8" Margin="-2,0,-2,0"/>
+        </StackPanel>
+        <Separator/>
+        <Button Click="RemovePart" Content="{local:Loc RemovePart}" Padding="4,7"/>
+       </StackPanel>
+       <StackPanel x:Name="SelectedParts" Margin="0,12,0,0"/>
+      </StackPanel>
+     </ScrollViewer>
+     <ScrollViewer x:Name="LayerPanel" VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled">
       <StackPanel Margin="1,0,3,0">
        <TextBlock Text="{local:Loc Properties}" Style="{StaticResource Cap}" Margin="1,0,0,9"/>
        <TextBlock x:Name="NoSelection" Text="{local:Loc SelectLayer}" Style="{StaticResource Note}" Margin="0,10,0,14"/>
@@ -190,9 +291,8 @@
      </ScrollViewer>
      <StackPanel Grid.Row="1">
        <Separator/>
-       <DockPanel Margin="1,0,0,8"><TextBlock DockPanel.Dock="Right" Text="{local:Loc Workshop}" Foreground="{StaticResource Acid}" FontWeight="SemiBold" FontSize="12"/><TextBlock Text="{local:Loc Card}" Style="{StaticResource Cap}"/></DockPanel>
-       <ComboBox x:Name="Card" SelectionChanged="CardChanged" ToolTip="{local:Loc CardTip}"/>
-       <TextBlock x:Name="CardInfo" Margin="1,7,0,4" Style="{StaticResource Note}"/>
+       <DockPanel Margin="1,0,0,0"><TextBlock DockPanel.Dock="Right" Text="{local:Loc Workshop}" Foreground="{StaticResource Acid}" FontWeight="SemiBold" FontSize="12"/><TextBlock Text="{local:Loc InGame}" Style="{StaticResource Cap}"/></DockPanel>
+       <TextBlock x:Name="CardInfo" Margin="1,6,0,4" Style="{StaticResource Note}" LineHeight="17" ToolTip="{local:Loc Path}"/>
      </StackPanel>
     </Grid>
    </Border>
@@ -200,6 +300,8 @@
   <Border Grid.Row="2" Background="#141719" BorderThickness="0,1,0,0" BorderBrush="{StaticResource Line}" Padding="16,0">
    <DockPanel>
     <TextBlock DockPanel.Dock="Right" Foreground="#A1AAB0" Text="2048 × 2048    /    RGBA" FontFamily="Consolas" FontSize="12"/>
+    <Button x:Name="ReleaseNotice" DockPanel.Dock="Right" Style="{StaticResource Ghost}" Visibility="Collapsed"
+            Foreground="{StaticResource Acid}" MinHeight="24" FontSize="12" Margin="12,2,16,2" Padding="10,1" Click="ReleaseClick"/>
     <Ellipse x:Name="StateDot" Fill="{StaticResource Acid}" Width="7" Height="7" Margin="1,0,9,0" DockPanel.Dock="Left"/>
     <TextBlock x:Name="Status" Text="{local:Loc Loading}" Foreground="#C3CBD1" FontSize="12"/>
    </DockPanel>

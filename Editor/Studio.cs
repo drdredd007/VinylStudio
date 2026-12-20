@@ -2,7 +2,7 @@ using System.Diagnostics;
 using System.Text;
 using System.Text.Json.Serialization;
 namespace VinylStudio;
-public sealed class Studio
+public sealed partial class Studio
 {
     readonly string bridge,game,comet;
     public string Folder {get;}
@@ -18,8 +18,8 @@ public sealed class Studio
        var home=Path.GetFullPath(AppContext.BaseDirectory);
        bridge=Path.Combine(home,"VinylBridge.exe");
        game=location.Game;
-       CanPublish=isolation!=null||location.Vodka.Length!=0;
-       var mods=CanPublish?location.ModRoot:Path.Combine(home,"NoLauncher");
+       CanPublish=isolation!=null||location.Vodka.Length!=0&&!location.Companion;
+       var mods=location.Vodka.Length!=0?location.ModRoot:Path.Combine(home,"NoLauncher");
        comet=Path.Combine(mods,"CometSamurai");
        Folder=isolation==null?Path.Combine(mods,"VinylStudio"):Path.Combine(isolation,"Library");
        Projects=Path.Combine(isolation??home,"Projects");
@@ -51,11 +51,17 @@ public sealed class Studio
         using var child=Process.Start(psi)??throw new InvalidOperationException(T("Не удалось запустить модуль экспорта.","Could not start the export module."));
         var error=child.StandardError.ReadToEndAsync();
         using var output=new MemoryStream();
+        Exception? progressError=null;
         if(progress==null)await child.StandardOutput.BaseStream.CopyToAsync(output);
-        else while(await child.StandardOutput.ReadLineAsync() is string line)progress(line);
+        else while(await child.StandardOutput.ReadLineAsync() is string line){
+            // Even if a UI callback fails, finish draining the process before
+            // cleaning up the images it is still reading.
+            if(progressError==null)try{progress(line);}catch(Exception e){progressError=e;}
+        }
         await child.WaitForExitAsync();
         var msg=(await error).Trim();
         if(child.ExitCode!=0)throw new InvalidOperationException(msg.Length>0?msg[..Math.Min(640,msg.Length)]:T("Модуль экспорта завершился с ошибкой.","Export module failed."));
+        if(progressError!=null)System.Runtime.ExceptionServices.ExceptionDispatchInfo.Throw(progressError);
         return output.ToArray();
     }
     public async Task Initialize()
@@ -81,154 +87,137 @@ public sealed class Studio
     {
         public string Id {get;set;}="";
         public string Name {get;set;}="";
+        public string Description {get;set;}="";
         public string Code {get;set;}="";
         public string Mid {get;set;}="";
         public bool Primary {get;set;}
         public int? Token {get;set;}
         public string Label {get;set;}="";
+        [JsonIgnore(Condition=JsonIgnoreCondition.WhenWritingNull)]
+        public List<PartPaint>? Parts {get;set;}
         public string Car {get;set;}="";
         [JsonIgnore] public string Subtitle=>Car+"   /   "+Label;
     }
     public sealed class Library
     {
+        // Missing in older manifests. Set explicitly only for new exports.
+        public int NativeVersion {get;set;}
         public string Generation {get;set;}="off";
         public List<Item> Works {get;set;}=[];
+        [JsonIgnore] internal bool LegacySource {get;set;}
     }
     string Set(string id)=>Design.IsId(id)?Path.Combine(Folder,"sets",id):throw new InvalidDataException(T("Неверный номер библиотеки.","Invalid library identifier."));
-    string Pointer(bool old=false)=>Path.Combine(Folder,old?"previous.txt":"active.txt");
-    public bool Disabled=>File.Exists(Path.Combine(Folder,"disabled"));
-    public bool HasPrevious=>File.Exists(Pointer(true))&&File.ReadAllText(Pointer(true)).Trim()!=Current().Generation;
+    string Pointer(bool old=false)=>Path.Combine(Folder,old?"native.previous.txt":"native.txt");
+    public bool Disabled=>Path.Exists(Path.Combine(Folder,"disabled"));
+    // A v2 receipt alone does not distinguish early exports that reused
+    // story flags. The supported story archive has a separate inventory
+    // entry. The loader independently verifies layer digests and game data.
+    internal static bool HasInventoryPatch(Stream stream)
+    {
+        const long indexOffset=16_692_207_616;
+        if(stream.Length is <88 or >160*1024*1024)return false;
+        using var r=new BinaryReader(stream,Encoding.ASCII,true);
+        if(!r.ReadBytes(8).AsSpan().SequenceEqual("COMETv1\0"u8)||r.ReadUInt32()!=3)return false;
+        uint count=r.ReadUInt32();
+        if(count is 0 or >2048)return false;
+        long source=r.ReadInt64(),end=0,limit=stream.Length-32;
+        stream.Position=56;
+        bool found=false;
+        for(uint i=0;i<count;i++){
+            if(stream.Position>limit-44)return false;
+            long offset=r.ReadInt64();uint size=r.ReadUInt32();
+            if(offset<end||size==0||offset>source||size>source-offset||size>limit-stream.Position-32)return false;
+            end=offset+size;
+            found|=offset==indexOffset;
+            stream.Position+=32L+size;
+        }
+        return found&&stream.Position==limit;
+    }
+    internal bool NeedsRebuild(Library lib)
+    {
+        if(lib.Works.Count==0)return false;
+        if(lib.NativeVersion!=1||lib.LegacySource||lib.Works.Any(w=>w.Mid!=Slot.Separate||w.Primary||
+            w.Token is null or <0 or >=CardRegistry.Limit)||lib.Works.Select(w=>w.Token).Distinct().Count()!=lib.Works.Count)return true;
+        string dir=Set(lib.Generation);
+        try{
+            if(!Complete(dir,lib.Generation))return true;
+            using var stream=File.OpenRead(Path.Combine(dir,"story.smr"));
+            return !HasInventoryPatch(stream);
+        }catch(IOException){return true;}catch(UnauthorizedAccessException){return true;}
+    }
+    static InvalidDataException BadLibrary()=>new(T("Не удалось прочитать опубликованную библиотеку.","Could not read the published library."));
+    static byte[]? PointerBytes(string path)
+    {
+        Integration.Ordinary(path);
+        if(!Path.Exists(path))return null;
+        if(!File.Exists(path)||new FileInfo(path).Length>64)throw BadLibrary();
+        return File.ReadAllBytes(path);
+    }
+    static string Selection(string path)
+    {
+        if(PointerBytes(path) is not {} bytes)return "off";
+        var id=Encoding.UTF8.GetString(bytes).TrimStart('\uFEFF').Trim();
+        if(id==""||id=="off")return "off";
+        return Design.IsId(id)?id:throw BadLibrary();
+    }
+    public bool HasPrevious{
+        get{
+            if(!CanPublish||!File.Exists(Pointer())||!File.Exists(Pointer(true)))return false;
+            var prior=Current(true);
+            return prior.Generation!=Current().Generation&&!NeedsRebuild(prior);
+        }
+    }
     public Library Current(bool previous=false)
     {
-        if(!CanPublish)return new Library();
-        string p=Pointer(previous);
-        string id=File.Exists(p)?File.ReadAllText(p).Trim():"off";
-        if(id=="off"||id=="")return new Library();
-        string dir=Set(id);
-        var lib=JsonSerializer.Deserialize<Library>(File.ReadAllBytes(Path.Combine(dir,"manifest.json")),Design.Json);
-        if(lib==null||lib.Generation!=id||lib.Works==null||lib.Works.Count>16||lib.Works.Any(i=>!Design.IsId(i.Id))||!File.Exists(Path.Combine(dir,"ready")))
-           throw new InvalidDataException(T("Не удалось прочитать опубликованную библиотеку.","Could not read the published library."));
+        if(!CanPublish&&!Location.Companion)return new Library();
+        var path=Pointer(previous);
+        // An explicit native "off" is authoritative, even if a legacy set
+        // remains available on disk for recovery. Never roll back into it.
+        bool legacy=!previous&&!Path.Exists(path);
+        if(legacy){
+            path=Path.Combine(Folder,"legacy-active.txt");
+            if(!Path.Exists(path))path=Path.Combine(Folder,"active.txt");
+        }
+        var id=Selection(path);
+        if(id=="off")return new Library();
+        var dir=Set(id);
+        var manifest=Path.Combine(dir,"manifest.json");
+        var ready=Path.Combine(dir,"ready");
+        Integration.Ordinary(manifest);Integration.Ordinary(ready);
+        if(!File.Exists(ready)||!File.Exists(manifest)||new FileInfo(manifest).Length>1<<20)throw BadLibrary();
+        var lib=JsonSerializer.Deserialize<Library>(File.ReadAllBytes(manifest),Design.Json);
+        if(lib==null||lib.Generation!=id||lib.Works==null||lib.Works.Count>16||
+           lib.Works.Any(w=>w==null||!Design.IsId(w.Id)||string.IsNullOrEmpty(w.Code)||w.Description is not {Length:<=Design.DescriptionLimit})||
+           lib.Works.Select(w=>w.Id).Distinct(StringComparer.OrdinalIgnoreCase).Count()!=lib.Works.Count)throw BadLibrary();
+        lib.LegacySource=legacy;
         return lib;
     }
     static string Project(string dir,string key)=>Path.Combine(dir,"projects",key+".vinyl");
     static string ImagePath(string dir,string key)=>Path.Combine(dir,"images",key+".png");
+    static Design ReadProject(string file,Item item)
+    {
+        Integration.Ordinary(file);
+        var d=Design.Load(file);
+        if(d.Id!=item.Id||d.Code!=item.Code||d.Mid!=item.Mid||
+           !d.Parts.Where(p=>p.Finish!=PartFinish.Stock).SequenceEqual(item.Parts??[]))
+            throw new InvalidDataException(T("Проект не соответствует описанию.","The project does not match its description."));
+        return d;
+    }
     public Design OpenItem(string id)
     {
-        var l=Current();var item=l.Works.Single(x=>x.Id==id);
-        var d=Design.Load(Project(Set(l.Generation),id));
-        if(d.Id!=id||d.Code!=item.Code||d.Mid!=item.Mid)throw new InvalidDataException(T("Проект не соответствует описанию.","The project does not match its description."));
+        var lib=Current();var item=lib.Works.Single(x=>x.Id==id);
+        var d=ReadProject(Project(Set(lib.Generation),id),item);
+        Choose(d);
         return d;
     }
     public List<Slot> Available(Design d)
     {
-        var ids=Current().Works.Where(i=>i.Code==d.Code&&i.Id!=d.Id&&i.Token==null).Select(x=>x.Mid).ToHashSet();
-        var result=Find(d.Code).Slots.Where(s=>!ids.Contains(s.Mid)).ToList();
-        if(!d.Primary)result.Insert(0,new Slot{Mid=Slot.Separate,Group="Vinyl Studio",Name=T("＋  Отдельная карточка  ·  β","＋  New card  ·  beta")});
-        return result;
+        Find(d.Code);
+        return [new Slot{Mid=Slot.Separate,Group="Vinyl Studio",Name=T("Отдельная карточка","New card")}];
     }
     public void Choose(Design d)
     {
-        var options=Available(d);var installed=Current().Works.FirstOrDefault(q=>q.Id==d.Id&&q.Code==d.Code);
-        if(!options.Any(x=>x.Mid==d.Mid))d.Mid=installed?.Mid??options.FirstOrDefault()?.Mid??"";
-    }
-    FileStream Lock()
-    {
-        if(!CanPublish)throw new IOException(T("Выбери папку Vodka в настройках.","Select a Vodka folder in Settings."));
-        Directory.CreateDirectory(Folder);
-        foreach(var p in new[]{Folder,Path.GetDirectoryName(Folder)!,Path.Combine(Folder,"sets")})
-            if(Directory.Exists(p)&&File.GetAttributes(p).HasFlag(FileAttributes.ReparsePoint))
-                throw new IOException(T("Для библиотеки нужна обычная папка.","Choose a regular directory for the library."));
-        try{return new FileStream(Path.Combine(Folder,"editing.lock"),FileMode.OpenOrCreate,FileAccess.ReadWrite,FileShare.None,1,FileOptions.DeleteOnClose);}
-        catch(IOException){throw new IOException(T("Из другого окна уже идёт экспорт. Дождись его завершения.","An export is already running in another window. Please wait until it finishes."));}
-    }
-    void Activate(string id,string prior)
-    {
-        if(id==prior)return;
-        Design.Atomic(Pointer(true),s=>s.Write(Encoding.ASCII.GetBytes(prior)));
-        Design.Atomic(Pointer(),s=>s.Write(Encoding.ASCII.GetBytes(id)));
-    }
-    public void Rollback()
-    {
-        using var guard=Lock();
-        if(!HasPrevious)throw new InvalidOperationException(T("Нет предыдущего набора.","No previous set available."));
-        Activate(Current(true).Generation,Current().Generation);
-    }
-    public async Task Publish(Design d,byte[] png,Action<string> progress)
-    {
-        d.Validate();
-        using var guard=Lock();
-        var old=Current();var car=Find(d.Code);
-        var slot=Available(d).FirstOrDefault(s=>s.Mid==d.Mid)??throw new InvalidOperationException(T("Нет свободной карточки. Выбери другую.","This card is unavailable. Select another one."));
-        if(slot.IsNew&&(d.Name.Trim().Length>64||d.Name.Any(c=>char.IsControl(c)||c is '~' or '>' or '<' or '%')))
-            throw new InvalidOperationException(T("Сократи имя карточки до 64 знаков. Убери ~, <, > и %.","Use up to 64 characters without ~, <, > or % for a card name."));
-        var item=new Item{Id=d.Id,Name=d.Name.Trim(),Code=d.Code,Mid=d.Mid,Car=car.Title,Label=slot.IsNew?"Vinyl Studio":slot.Name,Primary=d.Primary};
-        CardRegistry? registry=null;
-        if(slot.IsNew){
-            registry=CardRegistry.Read(Folder,old,Current(true));
-            item.Token=registry.Reserve(item.Code,item.Id);
-        }
-        var next=new Library{Generation=Design.NewId(),Works=old.Works.Where(x=>x.Id!=d.Id).Append(item).ToList()};
-        if(next.Works.Count>16)throw new InvalidOperationException(T("Одновременно можно подключить 16 проектов. Удали один из библиотеки.","Up to 16 projects can be active. Remove one from your library."));
-        await Commit(old,next,d,png,progress,registry);
-    }
-    public async Task Remove(string id,Action<string> progress)
-    {
-        using var guard=Lock();
-        var old=Current();var keep=old.Works.Where(i=>i.Id!=id).ToList();
-        if(keep.Count==old.Works.Count)throw new InvalidOperationException(T("Проект уже удалён.","The project has already been removed."));
-        await Commit(old,new Library{Generation=Design.NewId(),Works=keep},null,null,progress);
-    }
-    async Task Commit(Library old,Library next,Design? doc,byte[]? png,Action<string> progress,CardRegistry? registry=null)
-    {
-        string discard=File.Exists(Pointer(true))?File.ReadAllText(Pointer(true)).Trim():"off";
-        if(next.Works.Count==0){Activate("off",old.Generation);Prune(discard);return;}
-        string folder=Set(next.Generation);
-        if(Directory.Exists(folder))throw new IOException(T("Папка экспорта занята.","The export folder is in use."));
-        Directory.CreateDirectory(folder);
-        try {
-            Directory.CreateDirectory(Path.Combine(folder,"projects"));
-            Directory.CreateDirectory(Path.Combine(folder,"images"));
-            foreach(var item in next.Works){
-                string p=Project(folder,item.Id),im=ImagePath(folder,item.Id);
-                if(doc!=null&&item.Id==doc.Id){
-                   doc.Save(p);await File.WriteAllBytesAsync(im,png!);
-                }else{
-                   var root=Set(old.Generation);
-                   File.Copy(Project(root,item.Id),p);File.Copy(ImagePath(root,item.Id),im);
-                }
-            }
-            await File.WriteAllBytesAsync(Path.Combine(folder,"manifest.json"),JsonSerializer.SerializeToUtf8Bytes(next,Design.Json));
-            await Invoke(["publish",game,folder,comet],progress);
-            var ready=File.ReadAllLines(Path.Combine(folder,"ready"));
-            bool expanded=next.Works.Any(w=>w.Token!=null);
-            if(ready.Length!=(expanded?10:8)||ready[0]!=(expanded?"VINYL2":"VINYL1")||ready[1]!=next.Generation||
-               (expanded&&(!File.Exists(Path.Combine(folder,"story.smr"))||!File.Exists(Path.Combine(folder,"text.smr")))))throw new InvalidDataException(T("Неполная сборка мода.","The mod build is incomplete."));
-            registry?.Save(Folder);
-            Activate(next.Generation,old.Generation);
-        } catch { Prune(next.Generation,next);throw; }
-        Prune(discard);
-    }
-    // Remove only files described by an obsolete, editor-owned generation.
-    // Unknown files or folders and any reparse points are never traversed.
-    void Prune(string id,Library? aborted=null)
-    {
-        try {
-           if(!Design.IsId(id)||id==Current().Generation||id==Current(true).Generation)return;
-           string dir=Set(id);
-           bool Safe(string p)=>!File.GetAttributes(p).HasFlag(FileAttributes.ReparsePoint);
-           if(!Directory.Exists(dir)||!Safe(dir))return;
-           var manifest=Path.Combine(dir,"manifest.json");
-           var list=aborted??JsonSerializer.Deserialize<Library>(File.ReadAllBytes(manifest),Design.Json);
-           if(list?.Generation!=id||list.Works.Any(q=>!Design.IsId(q.Id)))return;
-           var known=new HashSet<string>{manifest,Path.Combine(dir,"ready"),Path.Combine(dir,"shop.smr"),Path.Combine(dir,"paint.smr"),Path.Combine(dir,"comet","shop.smr"),Path.Combine(dir,"story.smr"),Path.Combine(dir,"text.smr")};
-           foreach(var w in list.Works){known.Add(Project(dir,w.Id));known.Add(ImagePath(dir,w.Id));}
-           var subs=new[]{"images","projects","comet"}.Select(p=>Path.Combine(dir,p)).Where(Directory.Exists).ToArray();
-           if(subs.Any(p=>!Safe(p))||Directory.EnumerateDirectories(dir).Except(subs).Any()||subs.Any(p=>Directory.EnumerateDirectories(p).Any()))return;
-           var files=subs.Append(dir).SelectMany(p=>Directory.EnumerateFiles(p)).ToList();
-           if(files.Any(f=>!Safe(f)||!known.Contains(f)))return;
-           foreach(string file in files)File.Delete(file);
-           foreach(string sub in subs)Directory.Delete(sub);
-           Directory.Delete(dir);
-        } catch { /* An occupied or edited generation is left alone. */ }
+        d.Mid=Slot.Separate;
+        d.Primary=false;
     }
 }

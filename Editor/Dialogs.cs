@@ -47,66 +47,98 @@ public sealed partial class Dialogs:Window
            list.ItemsSource=cars.Where(c=>tokens.All(t=>(c.Code+" "+c.Title).Contains(t,StringComparison.OrdinalIgnoreCase))).ToArray();
            list.SelectedIndex=list.Items.Count>0?0:-1;ok.IsEnabled=list.Items.Count>0;
         }
-        list.SelectionChanged+=(_,_)=>info.Text=list.SelectedItem is Car c?T($"{c.Code}     ·     Карточек окраски  {c.Slots.Count}",$"{c.Code}     ·     Livery cards  {c.Slots.Count}"):T("Совпадений нет","No matches");
+        list.SelectionChanged+=(_,_)=>info.Text=list.SelectedItem is Car c?c.Code+"    ·    "+WorkshopName:T("Совпадений нет","No matches");
         filter.TextChanged+=(_,_)=>Search();
         list.MouseDoubleClick+=(_,_)=>Accept();d.PreviewKeyDown+=(_,e)=>{if(e.Key==Key.Enter){Accept();e.Handled=true;}};
         d.Loaded+=(_,_)=>{Search();list.SelectedItem=cars.First(c=>c.Code==code);list.ScrollIntoView(list.SelectedItem);filter.Focus();};
         return d.ShowDialog()==true?list.SelectedItem as Car:null;
     }
-    public static bool Confirm(Window owner,Studio store,Design doc,Slot slot)
+    public static bool Confirm(Window owner,Studio store,Design doc,string? partSummary=null)
     {
-       var current=store.Current().Works.FirstOrDefault(x=>x.Id==doc.Id);
-       var d=new Dialogs(owner,current==null?T("Добавить в игру","Add to game"):T("Обновить работу","Update design"),store.Find(doc.Code).Title+"  /  "+doc.Name);
-       d.Note(T("Вайс Винил   /   Внешний вид   /   Изменяемые окраски","Vice Vinyl   /   Appearance   /   Customizable Liveries"),true);
-       if(slot.IsNew){
-           d.Note(T($"Редактор добавит карточку «{doc.Name}» со своим номером. Цену и значок возьмёт с карточки-образца.",
-             $"A separate “{doc.Name}” entry uses its own title and ID. The price and icon come from a stock template."));
-           d.Note(T("Цвет кузова из предпросмотра в мод не попадёт. Твои штатные окраски остаются в списке.",
-             "Preview paint stays in your project. Stock liveries remain in the list."));
-           d.Note(T("Бета. Отображение и покупка в игре ещё не проверены. Перед покупкой проверь предпросмотр.",
-             "Beta. The in-game listing and purchase are unverified. Check the preview before buying."),true);
-       }else{
-           d.Note(T("В игре выбери «","In the game, choose “")+slot.Name+T("». Сохранятся штатные название, значок, цена и статус покупки.","”. The original title, icon, price and ownership status will be kept."));
-           d.Note(T("Мод подставит твой рисунок в эту карточку во всех мастерских, где она есть. Цвет кузова из предпросмотра в мод не попадёт.","Your artwork will appear on this card in every shop that offers it. Preview paint stays in your project."));
-           if(slot.Count>1)d.Note(T("В карточке есть и другие опции тюнинга. При выборе они тоже могут примениться.","This is a bundle. Other tuning options on the card may also apply."),true);
+       var library=store.Current();
+       bool update=library.Works.Any(x=>x.Id==doc.Id),migrate=store.NeedsRebuild(library);
+       var d=new Dialogs(owner,update?T("Обновить работу","Update design"):T("Добавить в игру","Add to game"),store.Find(doc.Code).Title+"  /  "+doc.Name,590);
+       if(!string.IsNullOrWhiteSpace(doc.Description))d.Note(doc.Description);
+       d.Note(LiveryPath,true);
+       d.Note(!update||migrate?
+           T("Окраска появится отдельной карточкой по стандартной цене. Цвет кузова выбирается в игре.",
+             "Your design gets its own card at the standard price. Choose the body paint in the game."):
+           T("Изменения появятся в той же карточке. Цвет кузова выбирается в игре.",
+             "The changes will appear on the same card. Choose the body paint in the game."));
+       if(partSummary!=null){
+           d.Note(partSummary,true);
+           d.Note(T("Чтобы увидеть покрытие, установи тот же вариант детали в мастерской.",
+                    "Fit the same part in the workshop to see the finish."));
        }
-       if(current!=null&&current.Mid!=slot.Mid)d.Note(T("Публикация изменит выбранную карточку. Уже потраченные в игре деньги не возвращаются.","This changes the selected card. Existing purchases will not be refunded."),true);
-       if(store.Disabled)d.Note(T("В папке мода есть файл disabled. Автозагрузка отключена.","The mod folder contains a disabled file. Automatic loading is off."),true);
-       d.Note(T("Проверка и упаковка при первом экспорте могут занять несколько минут. Игра не запустится.","The first verification and export may take a few minutes. The game will stay closed."));
-       d.Add(T("Отмена","Cancel"));d.Add(current==null?T("Собрать мод","Build mod"):T("Обновить мод","Update mod"),()=>d.DialogResult=true,true);
+       if(migrate)
+           d.Note(T("Заодно перенесём все прошлые работы в новый формат. Исходные проекты сохранятся.",
+                    "Your existing designs will also be migrated. The original projects will be kept."));
+       d.Add(T("Отмена","Cancel"));d.Add(update?T("Обновить мод","Update mod"):T("Собрать мод","Build mod"),()=>d.DialogResult=true,true);
        return d.ShowDialog()==true;
     }
-    public static void Result(Window owner,Studio store,Design doc,Slot s)
+    public static void Result(Window owner,Studio store,Design doc)
     {
-       var d=new Dialogs(owner,T("Мод собран","Mod ready"),doc.Name+"   /   "+store.Find(doc.Code).Title);
-       d.Note(T("Вайс Винил   →   Внешний вид   →   Изменяемые окраски","Vice Vinyl   →   Appearance   →   Customizable Liveries"),true);
-       if(s.IsNew)d.Note(T($"Найди «{doc.Name}» в списке. Штатные варианты сохранены. Если карточка не видна, проверь индикатор загрузчика.","Look for “"+doc.Name+"” in the list. If the card is missing, check the integration indicator."));
-       else d.Note(T("В списке найди «","Find “")+s.Name+T("». В библиотеке редактора работа лежит под своим названием.","” in the list. The editor keeps the design under your project name."));
-       if(store.Disabled)d.Note(T("Для загрузки мода удали свой файл disabled из папки VinylStudio.","Remove your disabled file from the VinylStudio mod folder to enable loading."),true);
-       else d.Note(T("Набор подключится при следующем запуске Vodka. Если игра уже открыта, перезапусти её.","The new set will load the next time you start Vodka. Restart the game if it is already open."));
+       var d=new Dialogs(owner,T("Мод собран","Mod ready"),doc.Name+"   /   "+store.Find(doc.Code).Title,590);
+       d.Note(LiveryPath,true);
+       d.Note(StyleKeys+" "+T("Цена стандартная.","The standard price applies."));
+       if(store.Disabled)d.Note(T("Автозагрузка отключена. Проверь подключение Vodka на верхней панели.","Automatic loading is off. Check the Vodka connection in the toolbar."),true);
+       else d.Note(T("Окраска загрузится при следующем запуске Vodka. Если игра уже открыта, перезапусти её.","Your design will load on the next Vodka launch. Restart the game if it is already open."));
        d.Add(T("Готово","Done"),()=>d.DialogResult=true,true);d.ShowDialog();
     }
-    public static (string action,Studio.Item? item) Library(Window owner,Studio store)
+    public static (string action,Studio.Item? item) Library(Window owner,Studio store,bool connected=false)
     {
-        var list=store.Current().Works;
-        var d=new Dialogs(owner,T("Мои моды","My mods"),T($"Подключено  {list.Count} / 16     ·     Вайс Винил    /    Изменяемые окраски",$"Active  {list.Count} / 16     ·     Vice Vinyl    /    Customizable Liveries"),640);
+        var library=store.Current();
+        var list=library.Works;
+        bool migrate=store.NeedsRebuild(library),ready=connected&&store.CanPublish;
+        var d=new Dialogs(owner,T("Мои моды","My mods")+"    "+list.Count+" / 16",LiveryPath,676);
         string action="";
-        var rows=new ListBox{Height=Math.Clamp(SystemParameters.WorkArea.Height*.37,190,340)};
+        void Pick(string s){action=s;d.DialogResult=true;}
+        if(!ready||migrate){
+            var notice=new DockPanel{Margin=new Thickness(0,0,0,12)};
+            var button=new Button{
+                Content=ready?T("Перенести работы","Migrate designs"):T("Подключить Vodka","Connect Vodka"),
+                Foreground=ColorOf("#D3FA63"),VerticalAlignment=VerticalAlignment.Center,Margin=new Thickness(14,0,0,0)
+            };
+            button.Click+=(_,_)=>Pick(ready?"migrate":"connect");
+            DockPanel.SetDock(button,Dock.Right);notice.Children.Add(button);
+            string note=ready?T("Перенеси все работы в отдельные карточки. Исходные проекты сохранятся.",
+                                "Migrate all designs to individual cards. Your original projects will be kept."):
+                    migrate?T("Можно редактировать прошлые работы. Для переноса подключи Vodka.",
+                              "You can edit existing designs. Connect Vodka to migrate them."):
+                            T("Подключи Vodka, чтобы добавить окраски в мастерскую.",
+                              "Connect Vodka to add liveries to the shop.");
+            notice.Children.Add(new TextBlock{Text=note,Foreground=ColorOf("#D7DEE3"),TextWrapping=TextWrapping.Wrap,LineHeight=18});
+            d.body.Children.Add(notice);
+        }
+        var rows=new ListBox{Height=Math.Clamp(SystemParameters.WorkArea.Height*.36,175,320)};
         foreach(var item in list){
-            var box=new StackPanel();box.Children.Add(new TextBlock{Text=item.Name,FontSize=15,FontWeight=FontWeights.SemiBold});
-            box.Children.Add(new TextBlock{Text=item.Subtitle,Foreground=ColorOf("#BFC8CD"),Margin=new Thickness(0,4,0,0)});
+            var box=new StackPanel();
+            box.Children.Add(new TextBlock{Text=item.Name,ToolTip=item.Name,FontSize=15,FontWeight=FontWeights.SemiBold});
+            if(!string.IsNullOrWhiteSpace(item.Description))
+                box.Children.Add(new TextBlock{Text=item.Description.ReplaceLineEndings(" "),ToolTip=item.Description,
+                    Foreground=ColorOf("#D7DEE3"),TextWrapping=TextWrapping.Wrap,LineHeight=18,MaxHeight=36,Margin=new Thickness(0,3,0,0)});
+            box.Children.Add(new TextBlock{Text=item.Car,Foreground=ColorOf("#AAB4BC"),FontSize=12,Margin=new Thickness(0,3,0,0)});
             rows.Items.Add(box);
         }
-        if(list.Count==0){
-           d.Note(T("Пока нет опубликованных работ. Нажми «Добавить в игру», чтобы подключить первую.","No published designs yet. Choose “Add to game” to publish your first one."));
-        }else{rows.SelectedIndex=0;d.body.Children.Add(rows);}
-        void Pick(string s){action=s;d.DialogResult=true;}
-        rows.MouseDoubleClick+=(_,_)=>{if(rows.SelectedIndex>=0)Pick("edit");};
-        d.Note(T("Управление библиотекой не затрагивает сохранённые отдельно файлы проектов.","Library changes leave separately saved project files intact."));
+        if(list.Count==0)
+            d.Note(T("Пока нет работ. Выбери «Добавить в игру», чтобы подключить первую окраску.","No designs yet. Choose “Add to game” to publish your first livery."));
+        else{
+            rows.SelectedIndex=0;
+            rows.MouseDoubleClick+=(_,e)=>{
+                if(e.OriginalSource is DependencyObject node&&ItemsControl.ContainerFromElement(rows,node) is ListBoxItem row){
+                    row.IsSelected=true;Pick("edit");
+                }
+            };
+            d.body.Children.Add(rows);
+        }
+        bool previous=ready&&store.HasPrevious;
+        if(previous&&store.Current(true).Generation=="off")
+            d.Note(T("«Вернуть набор» отключит библиотеку. Тем же действием можно вернуть её обратно.","“Restore set” will disable the library. Use it again to bring the library back."));
+        else if(list.Count!=0&&ready&&!migrate)d.Note(StyleKeys);
         d.Add(T("Закрыть","Close"));d.Add(T("Пример","Sample"),()=>Pick("sample"));
-        if(store.HasPrevious)d.Add(T("Вернуть набор","Restore set"),()=>Pick("rollback"));
+        if(previous)d.Add(T("Вернуть набор","Restore set"),()=>Pick("rollback"));
         if(list.Count>0){
-            d.Add(T("Убрать из мода","Remove from mod"),()=>Pick("remove"));
+            if(ready)d.Add(T("Убрать из мода","Remove from mod"),()=>Pick("remove"));
             d.Add(T("Редактировать","Edit"),()=>Pick("edit"),true);
         }
         d.ShowDialog();
@@ -122,7 +154,8 @@ public sealed partial class Dialogs:Window
         d.Note(T("ПКМ вращает камеру в 3D. Колесо меняет масштаб, F вписывает машину. Для разметки есть плоские виды. Стрелки сдвигают слой на 0,1%, с Shift на 1%. Рамка и цвет кузова в PNG не попадают.","Right-drag to orbit in 3D, scroll to zoom and press F to fit. Use flat views for alignment. Arrows move by 0.1%, or 1% with Shift. PNG exports omit selection marks and body paint."));
         d.Note(T("03     Публикация","03     Publish"),true);
         d.Note(T("Ctrl+S сохраняет проект, Ctrl+Shift+S создаёт отдельную копию. Ctrl+E сохраняет прозрачный атлас. «Добавить в игру» собирает мод, который загрузится при следующем запуске.","Ctrl+S saves your project. Ctrl+Shift+S makes an independent copy. Ctrl+E exports a transparent atlas. “Add to game” builds a mod for your next launch."));
-        d.Note(T("В «Вайс Винил» → «Изменяемые окраски» найди имя проекта или выбранную штатную карточку. Редактор показывает примерную посадку на стандартном кузове. Освещение, колёса и навесные детали могут отличаться.","Find your project name or a chosen stock card under Vice Vinyl → Customizable Liveries. The preview shows the standard body. Lighting, wheels and optional parts may differ in the game."));
+        d.Note(LiveryPath,true);
+        d.Note(StyleKeys+" "+T("У каждой работы своя карточка по стандартной цене. Описание видно в разделе «Мои моды».","Each design has its own card at the standard price. The description appears in My mods."));
         d.Add(T("Шаблон UV в PNG","UV template PNG"),()=>d.DialogResult=true);d.Add(T("Понятно","Got it"),()=>d.DialogResult=false,true);
         return d.ShowDialog()==true;
     }

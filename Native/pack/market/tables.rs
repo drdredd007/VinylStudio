@@ -1,6 +1,8 @@
 //! Fixed-length PSO tables. Only the known row sets are editable. New rows
 //! reuse identical, immutable leaves. All stock array contents are checked
-//! before storage is reused, and the original metadata sections stay in place.
+//! before storage is reused. Inventory and product dictionaries share
+//! category 1 and retain all stock symbols across the two PSO frames.
+pub(super) mod inventory;
 use super::{Res, put, u32at, u64at, wide};
 use crate::card::{Card, GROUP};
 use std::collections::BTreeMap;
@@ -92,9 +94,6 @@ impl Tables {
             return Err(ERR.into());
         }
         Ok(r)
-    }
-    pub fn index(&self) -> Res<&[u8]> {
-        self.expect(2, 0x4a, 4)
     }
     pub fn write(&self, body: &mut [u8]) -> Res<()> {
         let mut at = self.rows.len() * 16;
@@ -249,7 +248,6 @@ impl Tables {
         self.expect(22, 0xc7bb2f85, 16)?;
         self.share(22, 16, &[(19, 104, 72)])?;
         let (mut products, mut labels) = (vec![], vec![]);
-        let group = self.append(16, &GROUP.to_le_bytes());
         for c in cards {
             let mut r = self.source(Span::get(&self.rows[15], 88)?, 104, c.source)?;
             if u32at(&r, 16) != c.source
@@ -259,9 +257,11 @@ impl Tables {
             {
                 return Err(ERR.into());
             }
-            // Keep the template's preview resource, price and shop filters.
+            // Both the 64-bit model and the MID identify the new part.
+            // Preserve the template's sale conditions.
             put(&mut r, 0, c.item);
             put(&mut r, 16, c.item);
+            wide(&mut r, 40, c.model);
             put(&mut r, 48, c.mid);
             products.push(r);
             let mut l = self.source(Span::get(&self.rows[15], 272)?, 48, c.source)?;
@@ -270,15 +270,17 @@ impl Tables {
                 return Err(ERR.into());
             }
             let mut fields = self.rows[span.id].get(span.range(24)).ok_or(ERR)?.to_vec();
-            let title = self.append(16, &c.title.to_le_bytes());
-            for (field, kind) in fields
-                .chunks_exact_mut(24)
-                .zip([0x00dca6e6, 0x73186832, 0x1e32a1bb])
-            {
+            // Stock livery labels occupy three consecutive cells, even
+            // when the two title fields contain the same key.
+            for (field, (kind, key)) in fields.chunks_exact_mut(24).zip([
+                (0x00dca6e6, GROUP),
+                (0x73186832, c.title),
+                (0x1e32a1bb, c.title),
+            ]) {
                 if u32at(field, 0) != kind || Span::get(field, 8)?.count != 1 {
                     return Err(ERR.into());
                 }
-                (if kind == 0x00dca6e6 { group } else { title }).set(field, 8);
+                self.append(16, &key.to_le_bytes()).set(field, 8);
             }
             put(&mut l, 0, c.item);
             put(&mut l, 8, c.item);
@@ -362,6 +364,75 @@ impl Tables {
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn two_cards_keep_their_own_models_and_label_cells() -> Res<()> {
+        use serde_json::json;
+        let mut t = Tables {
+            tags: vec![0; 25],
+            rows: vec![vec![]; 25],
+            end: 4096,
+        };
+        for (id, tag, len) in [
+            (15, 0x756e62e7, 312),
+            (19, 0x101, 104),
+            (5, 0x106, 48),
+            (9, 0x102b3cf2, 72),
+            (16, 0x4d, 12),
+            (22, 0xc7bb2f85, 0),
+        ] {
+            t.tags[id] = tag;
+            t.rows[id].resize(len, 0);
+        }
+        let cell = |id, off| Span { id, off, count: 1 };
+        cell(19, 0).set(&mut t.rows[15], 88);
+        cell(5, 0).set(&mut t.rows[15], 272);
+        Span {
+            count: 3,
+            ..cell(9, 0)
+        }
+        .set(&mut t.rows[5], 16);
+        let template = json!({"item":"9d559d03", "mid":"30d0f378"});
+        let card = |token, item| -> Res<Card> {
+            let doc = json!({"name":"Example","token":token,"id":"a","code":"cometretro"});
+            let mut c = Card::from_work(&doc, &template)?.unwrap();
+            c.item = item;
+            Ok(c)
+        };
+        let a = card(0, 0xffffb59d)?;
+        let b = card(1, 0xffffb809)?;
+        for offset in [0, 8] {
+            put(&mut t.rows[5], offset, a.source);
+        }
+        let donor = &mut t.rows[19];
+        put(donor, 0, a.source);
+        put(donor, 16, a.source);
+        put(donor, 20, 0x12d416b7);
+        put(donor, 24, 0x7a5e4819);
+        wide(donor, 40, 0xe5d8a3874ccc4c3d);
+        put(donor, 48, a.source_mid);
+        for (i, kind) in [0x00dca6e6, 0x73186832, 0x1e32a1bb].into_iter().enumerate() {
+            put(&mut t.rows[9], i * 24, kind);
+            cell(16, i * 4).set(&mut t.rows[9], i * 24 + 8);
+        }
+        t.products(&[&b, &a])?;
+        assert_eq!(u64at(&t.rows[19], 40), 0xe5d8a3874ccc4c3d);
+        let mut positions = std::collections::BTreeSet::new();
+        for c in [&a, &b] {
+            let product = t.source(Span::get(&t.rows[15], 88)?, 104, c.item)?;
+            assert_eq!(u64at(&product, 40), c.model);
+            assert_eq!(u32at(&product, 48), c.mid);
+            let label = t.source(Span::get(&t.rows[15], 272)?, 48, c.item)?;
+            let fields = Span::get(&label, 16)?;
+            let mut off = None;
+            for (p, key) in [GROUP, c.title, c.title].into_iter().enumerate() {
+                let field = Span::get(&t.rows[fields.id], fields.off + p * 24 + 8)?;
+                assert_eq!(field.off, *off.get_or_insert(field.off) + p * 4);
+                assert!(positions.insert(field.off));
+                assert_eq!(u32at(&t.rows[field.id], field.off), key);
+            }
+        }
+        Ok(())
+    }
     #[test]
     fn stable_sorted_insertion_and_duplicate_rejection() {
         let mut t = Tables {
