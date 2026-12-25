@@ -81,8 +81,8 @@ public sealed partial class Dialogs:Window
        var d=new Dialogs(owner,T("Мод собран","Mod ready"),doc.Name+"   /   "+store.Find(doc.Code).Title,590);
        d.Note(LiveryPath,true);
        d.Note(StyleKeys+" "+T("Цена стандартная.","The standard price applies."));
-       if(store.Disabled)d.Note(T("Автозагрузка отключена. Проверь подключение Vodka на верхней панели.","Automatic loading is off. Check the Vodka connection in the toolbar."),true);
-       else d.Note(T("Окраска загрузится при следующем запуске Vodka. Если игра уже открыта, перезапусти её.","Your design will load on the next Vodka launch. Restart the game if it is already open."));
+       if(store.Disabled)d.Note(T("Автозагрузка отключена. Проверь подключение Larp на верхней панели.","Automatic loading is off. Check the Larp connection in the toolbar."),true);
+       else d.Note(T("Окраска загрузится при следующем запуске игры. Если игра уже открыта, перезапусти её.","Your design will load on the next game launch. Restart the game if it is already open."));
        d.Add(T("Готово","Done"),()=>d.DialogResult=true,true);d.ShowDialog();
     }
     public static (string action,Studio.Item? item) Library(Window owner,Studio store,bool connected=false)
@@ -96,17 +96,17 @@ public sealed partial class Dialogs:Window
         if(!ready||migrate){
             var notice=new DockPanel{Margin=new Thickness(0,0,0,12)};
             var button=new Button{
-                Content=ready?T("Перенести работы","Migrate designs"):T("Подключить Vodka","Connect Vodka"),
+                Content=ready?T("Перенести работы","Migrate designs"):T("Подключить Larp","Connect Larp"),
                 Foreground=ColorOf("#D3FA63"),VerticalAlignment=VerticalAlignment.Center,Margin=new Thickness(14,0,0,0)
             };
             button.Click+=(_,_)=>Pick(ready?"migrate":"connect");
             DockPanel.SetDock(button,Dock.Right);notice.Children.Add(button);
             string note=ready?T("Перенеси все работы в отдельные карточки. Исходные проекты сохранятся.",
                                 "Migrate all designs to individual cards. Your original projects will be kept."):
-                    migrate?T("Можно редактировать прошлые работы. Для переноса подключи Vodka.",
-                              "You can edit existing designs. Connect Vodka to migrate them."):
-                            T("Подключи Vodka, чтобы добавить окраски в мастерскую.",
-                              "Connect Vodka to add liveries to the shop.");
+                    migrate?T("Можно редактировать прошлые работы. Для переноса подключи Larp.",
+                              "You can edit existing designs. Connect Larp to migrate them."):
+                            T("Подключи Larp, чтобы добавить окраски в мастерскую.",
+                              "Connect Larp to add liveries to the shop.");
             notice.Children.Add(new TextBlock{Text=note,Foreground=ColorOf("#D7DEE3"),TextWrapping=TextWrapping.Wrap,LineHeight=18});
             d.body.Children.Add(notice);
         }
@@ -146,7 +146,7 @@ public sealed partial class Dialogs:Window
     }
     public static bool Help(Window owner)
     {
-        var d=new Dialogs(owner,T("Как работать в Vinyl Studio","Using Vinyl Studio"),T("Редактор изменяемых окрасок    /    Vodka","Customizable liveries    /    Vodka"),584);
+        var d=new Dialogs(owner,T("Как работать в Vinyl Studio","Using Vinyl Studio"),T("Редактор изменяемых окрасок    /    Larp","Customizable liveries    /    Larp"),584);
         d.Note(T("01     Машина и слои","01     Vehicle and layers"),true);
         d.Note(T("Выбери модель слева. Добавь текст, полосу, фигуру или PNG. Для готового атласа выбери «Растянуть на весь атлас». Справа настрой сторону и размер.","Choose a model on the left. Add text, a stripe, a shape or a PNG. Choose “Fit to UV atlas” for a finished atlas. Set the surface and size on the right."));
         d.Note(T("02     Примерка","02     Preview"),true);

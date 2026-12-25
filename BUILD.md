@@ -21,8 +21,8 @@ The output is `work/package/VinylStudio`. Omit `-SelfContained` for a smaller pa
 
 - `Editor/` contains the WPF application and CPU preview renderer.
 - `Native/` contains the local file reader, compatibility index and mod export pipeline. The editor launches VinylBridge as a separate process and receives model data through a pipe.
-- **Plugin** builds the x64 ASI loaded by Vodka 0.7.2. Its own lock file pins the small Win32 dependency set. The editor embeds this build and installs it into the main mods folder. The normal build needs no driver, launcher sources or game files.
-- **Scripts/test-native.ps1** runs the plugin with a synthetic process and tiny fixtures. The test host is excluded from distribution. The build also compiles a separate QA editor for its installer and project tests. Neither the old VinylHost sources nor the experimental integrated reader participate in the build.
+- **Plugin** builds the x64 ASI for the native Larp mods folder. The ASI checks the deployment path and the host's file APIs at runtime. There is no launcher name or version requirement. The supported game layout and standard Larp launch arguments still apply. Its own lock file pins the small Win32 dependency set. The editor embeds this build and installs it into the main mods folder. The normal build needs no driver, launcher sources or game files.
+- **Scripts/test-native.ps1** runs the plugin on small synthetic fixtures. One test executable runs as vodka.exe, larp.exe and Custom Runner.exe. Each run checks a valid library, a different title, a damaged export and a disabled library. The test host is excluded from distribution. The build also compiles a separate QA editor for its installer and project tests. Neither the old VinylHost sources nor the experimental integrated reader participate in the build.
 - `Scripts/` and `.github/workflows/build.yml` implement the same local and GitHub build. Build jobs have read-only repository access. Only the tag publication job can write releases.
 
 The launcher, the game and local extensions are separate from the published editor. Building Vinyl Studio must never launch or repackage them.
@@ -61,7 +61,7 @@ For an upgrade check use the parts-upgrade mode with an isolated copy of the act
 
 ## Mixed vehicle export test
 
-After building, use the QA editor with a fresh output directory and the **parent** of your local Game folder. The test uses an isolated library, leaves the existing mods and saves alone, and does not launch Vodka. It bakes 16 different atlases across 15 cars and motorcycles, migrates 15 designs while adding one, reopens each project, and checks that a seventeenth design cannot replace the active set. The test includes English and Russian names.
+After building, use the QA editor with a fresh output directory and the **parent** of your local Game folder. The test uses an isolated library, leaves the existing mods and saves alone, and does not launch the game or its runner. It bakes 16 different atlases across 15 cars and motorcycles, migrates 15 designs while adding one, reopens each project, and checks that a seventeenth design cannot replace the active set. The test includes English and Russian names.
 
 ~~~powershell
 $sample = Join-Path $PWD ("work\tests\" + [Guid]::NewGuid().ToString("N"))

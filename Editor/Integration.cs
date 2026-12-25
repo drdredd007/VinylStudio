@@ -1,4 +1,3 @@
-using System.Buffers;
 using System.Diagnostics;
 using System.Security.Cryptography;
 using System.Text;
@@ -31,12 +30,12 @@ internal sealed partial class Integration
     readonly Installation location;
     readonly string folder,config,core,payload,receipt;
     internal string Folder=>folder;
-    string Home=>location.Vodka;
+    string Home=>location.HostFolder;
     string InFolder(string name)=>Path.Combine(folder,name);
     internal Integration(Installation where){
         location=where;
         folder=Path.Combine(where.ModRoot,"VinylStudio");
-        core=Path.Combine(Home,"vodka.exe");
+        core=location.RunnerPath;
         config=Path.Combine(Home,"launcher-config.json");
         payload=Path.Combine(where.ModRoot,PluginName);
         receipt=InFolder("integration.native.json");
@@ -69,38 +68,22 @@ internal sealed partial class Integration
             }
         }
         throw new InvalidDataException(dll?T("Повреждён компонент VinylStudio.asi.","Invalid VinylStudio.asi component."):
-            T("Нужна Vodka для Windows x64.","Select a Windows x64 build of Vodka."));
+            T("Нужно ядро Larp для Windows x64.","Select a Windows x64 Larp runner."));
     }
-    (long size,DateTime time,string id)? scan;
     string InspectCore(){
-        var info=new FileInfo(core);
-        if(scan is {} old&&old.size==info.Length&&old.time==info.LastWriteTimeUtc)return old.id;
         using var f=File.OpenRead(core);
         InspectHeader(f,false);
-        f.Position=0;
-        var block=ArrayPool<byte>.Shared.Rent(512*1024);
+        // The launcher version is a display hint only. The ASI checks the
+        // actual runtime's file APIs, including on unstamped local builds.
         try{
-            int tail=0;
-            while(true){
-                int got=f.Read(block.AsSpan(tail));
-                if(got==0)break;
-                var data=block.AsSpan(0,tail+got);
-                int ix=data.IndexOf("VODKA-BUILD-ID:"u8);
-                if(ix>=0){
-                    var str=data[(ix+15)..];
-                    var end=str.IndexOf((byte)';');
-                    if(end is >0 and <150){
-                        var label=Encoding.ASCII.GetString(str[..end]);
-                        if(Regex.IsMatch(label,@"^[a-zA-Z0-9._+/-]+$")){
-                            scan=(info.Length,info.LastWriteTimeUtc,label);
-                            return label;
-                        }
-                    }
-                }
-                tail=Math.Min(256,data.Length);data[^tail..].CopyTo(block);
-            }
-        }finally{ArrayPool<byte>.Shared.Return(block);}
-        throw new InvalidDataException(T("Не удалось определить версию Vodka.","Could not identify the Vodka build."));
+            var launcher=location.IsVodka?Path.Combine(Home,"vodka-launcher.exe"):core;
+            if(!File.Exists(launcher))return "";
+            Ordinary(launcher);
+            var label=FileVersionInfo.GetVersionInfo(launcher).ProductVersion??"";
+            return Regex.Match(label,@"^v?\d+\.\d+\.\d+").Value;
+        }catch(Exception e)when(e is IOException or UnauthorizedAccessException or System.ComponentModel.Win32Exception or BadImageFormatException){
+            return "";
+        }
     }
     internal static void Ordinary(string item){
         for(string? p=Path.GetFullPath(item);!string.IsNullOrEmpty(p);p=Path.GetDirectoryName(p)){
@@ -110,9 +93,10 @@ internal sealed partial class Integration
             }catch(FileNotFoundException){}catch(DirectoryNotFoundException){}
         }
     }
-    static string ActiveError=>T("Сначала закрой Vodka и её лаунчер.","Close Vodka and its launcher first.");
+    static string ActiveError=>T("Сначала закрой игру и лаунчер.","Close the game and its launcher first.");
     void RequireIdle(){
-        foreach(var name in new[]{"vodka-launcher","vodka","VinylHost"}){
+        var runner=Path.GetFileNameWithoutExtension(location.RunnerName);
+        foreach(var name in new[]{runner,runner+"-launcher","vodka-launcher","vodka","larp","VinylHost"}.Distinct(StringComparer.OrdinalIgnoreCase)){
             foreach(var p in Process.GetProcessesByName(name))using(p){
                 string? path;
                 try{path=p.MainModule?.FileName;}
@@ -128,12 +112,12 @@ internal sealed partial class Integration
     void CheckLocation(){
         if(!Path.IsPathFullyQualified(Home)||!Path.IsPathFullyQualified(location.Game)||Installation.Inside(location.Game,Home)||
             Installation.Inside(location.Game,folder)||Installation.Inside(location.Game,payload))
-            throw new IOException(T("Выбери папку Vodka вне игры.","Choose a Vodka folder outside the game."));
+            throw new IOException(T("Выбери ядро Larp вне папки игры.","Select a Larp runner outside the game folder."));
         if(location.Companion||Same(Path.GetFileName(Path.TrimEndingDirectorySeparator(Home)),"CometCore"))
             throw new IOException(T("Профиль CometCore сохранён для SAMURAI. Выбери основную папку Vodka.","CometCore is reserved for the legacy SAMURAI mod. Select the main Vodka folder."));
         foreach(var p in new[]{core,config,folder,payload,receipt,location.Game})Ordinary(p);
     }
-    // Vodka checks the configured directory first and deduplicates by file name.
+    // Larp checks the configured directory first and deduplicates by file name.
     void CheckPriority(JsonNode? paths){
         var external=paths?["modsDir"]?.GetValue<string>();
         if(string.IsNullOrWhiteSpace(external))external=Environment.GetEnvironmentVariable("LARP_MODS_DIR");
@@ -143,7 +127,7 @@ internal sealed partial class Integration
             throw new IOException(T("В приоритетной папке модов уже есть VinylStudio.asi. Проверь файл ","A higher-priority mod folder contains another VinylStudio.asi. Check ")+shadow);
     }
     public LinkStatus Check(){
-        if(Home.Length==0)return new(LinkMode.None,"",T("Укажи папку с vodka.exe в настройках.","Choose a folder containing vodka.exe in Settings."));
+        if(Home.Length==0)return new(LinkMode.None,"",T("Выбери ядро Larp в настройках.","Choose your Larp runner in Settings."));
         if(location.Companion)return new(LinkMode.Disabled,"",T("CometCore использует прежний мод SAMURAI. Для установки ASI выбери основную папку Vodka.","CometCore keeps the legacy SAMURAI mod. Choose the main Vodka folder to install the ASI."));
         string build="";
         try{
@@ -153,9 +137,6 @@ internal sealed partial class Integration
         }catch(Exception e){return new(LinkMode.Invalid,build,e.GetBaseException().Message);}
     }
     LinkStatus Inspect(string build,Changes? changes=null,bool remove=false){
-        // Keep this in sync with the plugin's build marker in Plugin/imports.rs.
-        if(build!="v0.7.2"&&!build.StartsWith("v0.7.2-",StringComparison.Ordinal))
-            throw new IOException(T("Эта версия мода рассчитана на Vodka 0.7.2.","This plugin requires Vodka 0.7.2."));
         var old=Read(payload,MaxPlugin);
         var saved=Read(receipt,32768);
         var record=saved==null?null:JsonSerializer.Deserialize<NativeRecord>(saved,Design.Json);
@@ -169,18 +150,21 @@ internal sealed partial class Integration
             changes.Set(receipt,saved,null);
             return new(LinkMode.Disabled,build,"",true);
         }
-        var raw=Read(config,MaxConfig)??throw new IOException(T("Открой лаунчер Vodka, укажи игру и закрой лаунчер, чтобы он сохранил настройки.","Open the Vodka launcher, select the game, then close the launcher to save its settings."));
-        var doc=Settings(raw);
-        var paths=doc["paths"];
-        if(!PointsTo(paths?["gameDir"]?.GetValue<string>(),location.Game))
-            return new(LinkMode.Invalid,build,T("В Vodka и редакторе выбраны разные папки Game.","The editor and Vodka use different game folders."),managed);
-        if(doc["launch"]?["disableNativeMods"]?.GetValue<bool>()==true||Environment.GetEnvironmentVariable("LARP_NO_MODS")?.Trim()=="1"||Path.Exists(InFolder("disabled")))
-            return new(LinkMode.Disabled,build,T("Проверь настройку модов в Vodka, LARP_NO_MODS и файл VinylStudio\\disabled.","Check the mods setting in Vodka, LARP_NO_MODS and VinylStudio\\disabled."),managed);
+        // The native loader works without a launcher. Honour known settings
+        // when present, but never create a launcher profile for another runner.
+        var raw=Read(config,MaxConfig);
+        var doc=raw==null?null:Settings(raw);
+        var paths=doc?["paths"];
+        var game=paths?["gameDir"]?.GetValue<string>();
+        if(!string.IsNullOrWhiteSpace(game)&&!PointsTo(Path.GetFullPath(game,Home),location.Game))
+            return new(LinkMode.Invalid,build,T("В лаунчере и редакторе выбраны разные папки Game.","The editor and launcher use different game folders."),managed);
+        if(doc?["launch"]?["disableNativeMods"]?.GetValue<bool>()==true||Environment.GetEnvironmentVariable("LARP_NO_MODS")?.Trim()=="1"||Path.Exists(InFolder("disabled")))
+            return new(LinkMode.Disabled,build,T("Проверь нативные моды в лаунчере, LARP_NO_MODS и файл VinylStudio\\disabled.","Check native mods in your launcher, LARP_NO_MODS and VinylStudio\\disabled."),managed);
         CheckPriority(paths);
         bool migration=PrepareMigration(raw,paths?["larpExe"]?.GetValue<string>(),changes);
         var digest=Known.Value;
         if(old!=null&&record!.Plugin==digest&&!migration)
-            return new(LinkMode.Connected,build,T("Файл ASI проверен. Новые окраски подключаются при следующем запуске Vodka.","ASI file verified. New liveries load on the next Vodka launch."),true,Expanded:true,Native:true);
+            return new(LinkMode.Connected,build,T("Файл ASI проверен. Новые окраски подключаются при следующем запуске игры.","ASI file verified. New liveries load on the next game launch."),true,Expanded:true,Native:true);
         changes?.Set(receipt,saved,JsonSerializer.SerializeToUtf8Bytes(new NativeRecord(Format,digest),Design.Json));
         changes?.Set(payload,old,Component.Value);
         var message=migration?T("Найдено прежнее подключение Vinyl Studio. Для перехода на ASI нужна миграция.","A previous Vinyl Studio setup was found. Migrate to use the native ASI."):

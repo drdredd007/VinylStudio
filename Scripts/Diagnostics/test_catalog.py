@@ -243,7 +243,7 @@ class CatalogTest(unittest.TestCase):
         doc = dict(generation=GEN, works=[dict(WORK, parts=[WING])])
         works, _ = c.manifest(doc, GEN, CARDS, CARS)
         vehicles = c.snapshot(fixture(features=EXPECTED).read, BASE, works, CARDS, CARS)
-        result = dict(status=c.summarize(vehicles), pid=PID, vodka=c.VERSION, generation=GEN,
+        result = dict(status=c.summarize(vehicles), pid=PID, vodka=c.launcher_label(HEADER), generation=GEN,
                       vehicles=vehicles, skipped_existing_slots=[], required_feature_count=4,
                       feature_counts=vehicles[0]["feature_counts"])
         with patch.object(c, "check", return_value=result) as check, redirect_stdout(io.StringIO()) as out:
@@ -297,7 +297,14 @@ class CatalogTest(unittest.TestCase):
     def test_log(self):
         self.assertEqual(c.mapped(HEADER, FOLDER), BASE)
         self.assertEqual(c.mapped(HEADER, Path("elsewhere") / ".." / FOLDER), BASE)
-        for bad in (HEADER.replace("0.7.2-", "0.7.21-"), HEADER.replace("1.0.2.1", "1.0.2.2"),
+        for tag in ("v0.7.21", "da4549a76632-20261219050901", "v0.8.1"):
+            header = HEADER.replace("v0.7.2-local", tag)
+            self.assertEqual(c.mapped(header, FOLDER), BASE)
+            self.assertEqual(c.launcher_label(header), tag)
+        unstamped = HEADER.replace("VODKA-BUILD-ID:v0.7.2-local;", "[launcher] Play • vodka.exe")
+        self.assertEqual(c.mapped(unstamped, FOLDER), BASE)
+        self.assertEqual(c.launcher_label(unstamped), "native")
+        for bad in (HEADER.replace("1.0.2.1", "1.0.2.2"),
                     HEADER.replace("7952987A", "71529871"), HEADER.replace("mods", "wrong"),
                     HEADER.replace("0x140000000", "0")):
             with self.subTest(bad=bad), self.assertRaises(c.Unavailable):
@@ -382,7 +389,7 @@ class NativeLibraryTest(unittest.TestCase):
         receipt = ["VINYL2", GEN] + ["-"] * 8
         self.files = {
             FOLDER / "native.txt": GEN.encode(),
-            FOLDER / "native-session.log": f"VinylStudio.asi | Vodka 0.7.2 | pid {PID}\nReady {GEN}\n".encode(),
+            FOLDER / "native-session.log": f"VinylStudio.asi | native | pid {PID}\nReady {GEN}\n".encode(),
             self.dir / "manifest.json": json.dumps(dict(generation=GEN, works=[WORK])).encode()
         }
         for kind, field, name in [(0, 2, "shop"), (2, 3, "paint"), (3, 8, "story"), (4, 9, "text")]:

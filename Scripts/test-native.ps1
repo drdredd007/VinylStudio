@@ -24,8 +24,15 @@ try {
         if ($LASTEXITCODE) { throw 'Could not create synthetic fixtures' }
         $receiptPath = Join-Path $scratch 'mods\VinylStudio\sets\abcdef12345678901234567890123456\ready'
         $receipt = [IO.File]::ReadAllLines($receiptPath)
-        foreach ($mode in @('enabled', 'damaged-paint', 'disabled')) {
+        foreach ($name in 'larp.exe','Custom Runner.exe') {
+            Copy-Item -LiteralPath $exe -Destination (Join-Path $scratch $name)
+        }
+        foreach ($mode in @('enabled', 'wrong-title', 'damaged-paint', 'disabled')) {
             $options = @('run', $marker, '--execute')
+            if ($mode -eq 'wrong-title') {
+                $options[1] = Join-Path $scratch 'fixture\another.exe'
+                $options += '--expect-stock'
+            }
             if ($mode -eq 'damaged-paint') {
                 $broken = $receipt.Clone()
                 $broken[3] = ('0' * 64)
@@ -37,11 +44,13 @@ try {
                 Set-Content -LiteralPath "$scratch\mods\VinylStudio\native.txt" -Value 'off' -NoNewline -Encoding ascii
                 $options += '--expect-stock'
             }
-            Write-Host "Testing native plugin ($mode)"
-            $result = & $exe @options
-            $result
-            if ($LASTEXITCODE -or $result -notcontains 'PASS') {
-                throw "Native plugin smoke test failed ($mode)"
+            foreach ($name in 'vodka.exe','larp.exe','Custom Runner.exe') {
+                Write-Host "Testing native plugin ($name, $mode)"
+                $result = & (Join-Path $scratch $name) @options
+                $result
+                if ($LASTEXITCODE -or $result -notcontains 'PASS') {
+                    throw "Native plugin smoke test failed ($name, $mode)"
+                }
             }
         }
     } finally {

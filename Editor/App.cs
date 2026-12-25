@@ -45,7 +45,7 @@ public sealed class App:Application
               if(profile!=null){
                   Ui.Language=profile.Language;
                   try{
-                      var selected=Installation.Check(profile.Game,profile.Vodka,profile.Language) with {CheckUpdates=profile.CheckUpdates};
+                      var selected=Installation.Check(profile.Game,profile.RunnerPath,profile.Language) with {CheckUpdates=profile.CheckUpdates};
                       store=new Studio(selected);
                       await store.Initialize();
                   }catch(Exception e){problem=e.GetBaseException().Message;store=null;}

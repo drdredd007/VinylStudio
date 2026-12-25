@@ -57,8 +57,8 @@ public sealed partial class Dialogs
                     $"    ·    {latest.Bytes/(1024d*1024):0.0} "+T("МБ","MiB"):
                     T("Новых стабильных версий нет","No newer stable version");
                 detail.Text=newer?
-                    T("Сохраним резервную копию редактора. Проекты, настройки и мод в Vodka останутся на месте.",
-                      "A backup of the editor will be kept. Projects, settings and the installed Vodka mod stay in place."):
+                    T("Сохраним резервную копию редактора. Проекты, настройки и мод Larp останутся на месте.",
+                      "A backup of the editor will be kept. Projects, settings and the installed Larp mod stay in place."):
                     T("Последний стабильный выпуск на GitHub — ","Latest stable release on GitHub is ")+latest.Tag+".";
                 notes.Visibility=Visibility.Visible;
                 install.Visibility=newer?Visibility.Visible:Visibility.Collapsed;

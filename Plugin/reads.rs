@@ -1,4 +1,4 @@
-//! Synchronous reads only, as used by the title and Vodka 0.7.2's worker
+//! Synchronous reads only, as used by the title and Larp's worker
 //! handles. File identity instead of handle number also covers ReOpenFile and
 //! avoids stale matches if Windows reuses a handle for an unrelated file.
 use crate::library::{self, Asset};

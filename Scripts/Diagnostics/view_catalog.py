@@ -67,7 +67,7 @@ def viewer(root, vodka, log, ru):
         item.grid(row=row, column=0, columnspan=2, padx=24, sticky="ew", **kwargs)
         return item
 
-    label(0, "VINYL STUDIO    /    VODKA " + catalog.VERSION, 12, LIME, True, pady=(20, 6))
+    label(0, "VINYL STUDIO    /    VODKA", 12, LIME, True, pady=(20, 6))
     title = label(1, "", 23, FG, True)
     info = label(2, "", 14, DIM, pady=(3, 16))
     box = tk.Frame(root, bg=PANEL)

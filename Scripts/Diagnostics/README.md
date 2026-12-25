@@ -1,6 +1,8 @@
 # Read the native livery catalog
 
-Check a loaded save anywhere on the map with 64-bit Python 3.10+ and PowerShell 5.1+. Supported builds are Vodka 0.7.2 and Series X 1.0.2.1. Keep the scripts together with `catalog-1.0.2.1.json`.
+The optional live catalogue checker uses the Vodka process and log layout. This restriction applies only to this developer tool. The editor and native ASI support other Larp-based runners.
+
+Check a loaded save anywhere on the map with 64-bit Python 3.10+ and PowerShell 5.1+. The checker accepts the current native plugin session header and the older 0.7.2 header. It still requires the Series X 1.0.2.1 game layout. Keep the scripts together with `catalog-1.0.2.1.json`.
 
 ### Optional list window
 

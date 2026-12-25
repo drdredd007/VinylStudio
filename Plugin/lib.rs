@@ -1,4 +1,4 @@
-//! Read-only vehicle catalogue plugin for Vodka 0.7.2 x64.
+//! Read-only vehicle catalogue plugin for Windows x64 Larp runners with native ASI loading.
 //! The launcher's built-in mods folder loads this library before the title.
 //! It owns no launcher, driver or worker process. All edits live in read buffers.
 #![cfg(all(windows, target_arch = "x86_64"))]

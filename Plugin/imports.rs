@@ -1,4 +1,4 @@
-//! Vodka 0.7.2 does not export a file-provider interface. Its title reads use
+//! Larp's native loader does not export a file-provider interface. Title reads use
 //! dynamically resolved Win32 functions. DirectStorage uses Rust's direct
 //! imports. Adapt just those data slots in the importing EXE for this run.
 //! No changes to executable code, system libraries, other mods or disk files.
@@ -70,8 +70,6 @@ fn supported(base: usize, size: usize) -> Option<(*mut AtomicUsize, usize)> {
     }
     let address = at(begin, len)?;
     let table = pe + 24 + header.FileHeader.SizeOfOptionalHeader as usize;
-    let mut valid = false;
-    let mut marker = false;
     for i in 0..header.FileHeader.NumberOfSections as usize {
         let n = size_of::<IMAGE_SECTION_HEADER>();
         let s = unsafe { (at(table + i * n, n)? as *const IMAGE_SECTION_HEADER).read_unaligned() };
@@ -81,32 +79,40 @@ fn supported(base: usize, size: usize) -> Option<(*mut AtomicUsize, usize)> {
         if (s.Characteristics & 0x60000000) != 0x40000000 {
             continue;
         }
-        if begin >= start && begin + len <= start + length {
-            valid = true;
-        }
-        if s.Name == *b".rdata\0\0" {
-            let bytes =
-                unsafe { std::slice::from_raw_parts(at(start, length)? as *const u8, length) };
-            let tag = b"VODKA-BUILD-ID:v0.7.2";
-            marker = bytes
-                .windows(tag.len() + 1)
-                .any(|p| p.starts_with(tag) && matches!(p[tag.len()], b';' | b'-'));
+        if begin >= start && begin + len <= start + length && start + length <= size {
+            // install() checks the required file APIs before touching any slot.
+            return Some((address as *mut AtomicUsize, len / 8));
         }
     }
-    (valid && marker).then_some((address as *mut AtomicUsize, len / 8))
+    None
 }
 
 unsafe fn install(module: HMODULE) -> Option<()> {
     let exe = module_path(null_mut())?;
-    if !exe.file_name()?.eq_ignore_ascii_case("vodka.exe")
-        || exe
-            .parent()?
-            .file_name()
-            .is_some_and(|p| p.eq_ignore_ascii_case("CometCore"))
+    let home = exe.parent()?;
+    let plugin = module_path(module)?;
+    let mods = plugin.parent()?;
+    // Use the native mod location across differently named Larp forks.
+    // Avoid activating a copy loaded by a secondary host from a temporary path.
+    let native_dir = home.join("mods");
+    let beside = mods
+        .as_os_str()
+        .eq_ignore_ascii_case(native_dir.as_os_str());
+    let configured = || {
+        std::env::var_os("LARP_MODS_DIR").is_some_and(|p| {
+            mods.as_os_str()
+                .eq_ignore_ascii_case(home.join(p).as_os_str())
+        })
+    };
+    if home
+        .file_name()
+        .is_some_and(|p| p.eq_ignore_ascii_case("CometCore"))
+        || !plugin.file_name()?.eq_ignore_ascii_case("VinylStudio.asi")
+        || (!beside && !configured())
     {
         return None;
     }
-    let folder = module_path(module)?.parent()?.join("VinylStudio");
+    let folder = mods.join("VinylStudio");
     let host = unsafe { GetModuleHandleW(null()) };
     let mut image = MODULEINFO::default();
     if host.is_null()

@@ -18,8 +18,8 @@ public sealed partial class Studio
        var home=Path.GetFullPath(AppContext.BaseDirectory);
        bridge=Path.Combine(home,"VinylBridge.exe");
        game=location.Game;
-       CanPublish=isolation!=null||location.Vodka.Length!=0&&!location.Companion;
-       var mods=location.Vodka.Length!=0?location.ModRoot:Path.Combine(home,"NoLauncher");
+       CanPublish=isolation!=null||location.HostFolder.Length!=0&&!location.Companion;
+       var mods=location.HostFolder.Length!=0?location.ModRoot:Path.Combine(home,"NoLauncher");
        comet=Path.Combine(mods,"CometSamurai");
        Folder=isolation==null?Path.Combine(mods,"VinylStudio"):Path.Combine(isolation,"Library");
        Projects=Path.Combine(isolation??home,"Projects");

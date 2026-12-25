@@ -93,7 +93,7 @@ internal static class UpdateChecks
         Check(attempts==2 && File.ReadAllText(live)=="old","Rollback under temporary lock");
         Console.WriteLine("Restored the original file after a temporary Windows lock.");
         var old=JsonSerializer.Deserialize<Installation>("""{"game":"a","vodka":"b","language":"ru"}""",Design.Json)!;
-        Check(old.CheckUpdates,"Old settings default");
+        Check(old.CheckUpdates&&old.HostFolder=="b"&&old.RunnerName=="vodka.exe","Old settings default");
         var saved=JsonSerializer.Serialize(old with{CheckUpdates=false},Design.Json);
         Check(!JsonSerializer.Deserialize<Installation>(saved,Design.Json)!.CheckUpdates,"Startup preference");
     }

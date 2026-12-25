@@ -202,8 +202,8 @@ public partial class MainWindow:Window
        if(partPreview?.Warning(doc) is {} warning){
            CardInfo.Text=warning;PublishButton.IsEnabled=false;return;
        }
-       CardInfo.Text=!store.CanPublish?T("Выбери основную папку Vodka в настройках.","Select the main Vodka folder in Settings."):
-           !link.Ready?T("Подключи Vodka на верхней панели, чтобы добавить окраски.","Connect Vodka in the toolbar to add liveries."):
+       CardInfo.Text=!store.CanPublish?T("Выбери ядро Larp в настройках.","Select your Larp runner in Settings."):
+           !link.Ready?T("Подключи Larp на верхней панели, чтобы добавить окраски.","Connect Larp in the toolbar to add liveries."):
            store.NeedsRebuild(library)?T("Перенеси прошлые работы в разделе «Мои моды».","Migrate existing designs in My mods."):
            full?T("Достигнут лимит в 16 работ. Освободи место в разделе «Мои моды».","You have 16 designs. Remove one in My mods to make room."):
            LiverySection+"\n→ Vinyl Studio   ·   "+T("Стиль ↑ ↓","Style ↑ ↓");

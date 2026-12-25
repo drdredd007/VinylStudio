@@ -157,7 +157,7 @@ fn load() -> Option<Vec<Asset>> {
         let _ = LOG.set(f);
     }
     report(format_args!(
-        "VinylStudio.asi | Vodka 0.7.2 | pid {}",
+        "VinylStudio.asi | native | pid {}",
         std::process::id()
     ));
     if env::var_os("LARP_GAME_DIR")

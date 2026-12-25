@@ -203,7 +203,7 @@ public partial class MainWindow
        var real=link;
        if(real.Ready)Expect(real.Native&&real.Managed&&real.Expanded,"Native ASI recognition "+real.Mode);
        log("Selected runner "+real.Build+" · "+real.Mode);
-       var stock=new LinkStatus(LinkMode.Available,"v0.7.2",T("В папке модов нет VinylStudio.asi.","VinylStudio.asi is not installed in the mods folder."),CanInstall:true,Native:true);
+       var stock=new LinkStatus(LinkMode.Available,"0.8.1",T("В папке модов нет VinylStudio.asi.","VinylStudio.asi is not installed in the mods folder."),CanInstall:true,Native:true);
        ApplyIntegration(stock);RefreshCards();
        await Shot(root,"stock",1100,650);
        Expect(ConnectButton.IsVisible&&!PublishButton.IsEnabled&&TitleBox.ActualWidth>120,"Unlinked header layout");

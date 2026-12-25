@@ -74,7 +74,7 @@
        <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
          <Ellipse x:Name="LinkLamp" Width="8" Height="8" Margin="0,1,8,0" Fill="{StaticResource Muted}" VerticalAlignment="Center"/>
          <StackPanel VerticalAlignment="Center">
-           <TextBlock x:Name="LinkProduct" Text="Vodka" FontSize="13" FontWeight="SemiBold" Foreground="{StaticResource Text}"/>
+           <TextBlock x:Name="LinkProduct" Text="Larp" FontSize="13" FontWeight="SemiBold" Foreground="{StaticResource Text}"/>
            <TextBlock x:Name="LinkSign" FontSize="11" Foreground="#AEB7BF" FontWeight="Normal"/>
          </StackPanel>
        </StackPanel>

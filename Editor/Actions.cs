@@ -178,7 +178,7 @@ public partial class MainWindow
                 SetBusy(true,T("Перенос окрасок","Migrating liveries"),T("Готовлю отдельные карточки для мастерской…","Preparing individual shop cards…"));
                 await store.Rebuild(s=>BusyDetail.Text=s);
                 store.Choose(doc);RefreshCards();
-                Tell(T("Работы перенесены. После перезапуска Vodka открой ","Designs migrated. Restart Vodka and open ")+LiveryPath);
+                Tell(T("Работы перенесены. После перезапуска игры открой ","Designs migrated. Restart the game and open ")+LiveryPath);
                 break;
              case "edit" when entry!=null:
                 if(AskSave())await LoadDesign(store.OpenItem(entry.Id),null);

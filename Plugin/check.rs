@@ -26,7 +26,6 @@ use windows_sys::{
     core::w,
 };
 
-const TAG: &str = "VODKA-BUILD-ID:v0.7.2-local-vinyl-qa;";
 const SAMPLE: &str = "abcdef12345678901234567890123456";
 const KINDS: [usize; 4] = [0, 2, 3, 4];
 
@@ -124,8 +123,8 @@ fn verify_at(f: &mut File, reopened: &File, offset: u64, len: usize, expected: &
     check("Rust seek_read", &buf, bytes);
 }
 fn main() {
+    // This synthetic host deliberately carries no launcher version stamp.
     let home = env::current_exe().unwrap().parent().unwrap().to_owned();
-    println!("{TAG}");
     let args: Vec<_> = env::args_os().collect();
     if args[1] == "fixtures" {
         fixtures(&home, &home.join("fixture"));

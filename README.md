@@ -2,44 +2,49 @@
 
 [![Windows build](https://github.com/drdredd007/VinylStudio/actions/workflows/build.yml/badge.svg)](https://github.com/drdredd007/VinylStudio/actions/workflows/build.yml) · [Русский](README.ru.md) · [Body part compatibility](Docs/BodyParts.md) · [Build guide](BUILD.md)
 
-Vinyl Studio is a Windows x64 livery editor. Design on a 3D vehicle from your own game installation, save an editable project and add it as a style in **Customizable Liveries**. Transparent areas let the body colour you choose in the workshop show through.
+Vinyl Studio is an open-source 3D livery editor for Windows x64. Design on a vehicle from your own game installation, save an editable project and add it as a style in **Customizable Liveries**. Transparent areas show the body colour you choose in the workshop.
+
+**No specific version of Vodka is required.** Vinyl Studio works with Larp-based compatibility layers that support [native Larp ASI mods](#connect-larp). You can also design, save projects and export PNGs without installing a compatibility layer.
 
 [Import artwork](#import-artwork) · [Find your livery in the game](#find-your-design-in-the-workshop) · [Keyboard and mouse](#controls) · [Update the editor](#update-the-editor) · [Troubleshooting](#troubleshooting)
 
 ## Quick start
 
-Already using v1.3.0? Go to **Settings → Check for updates → Update and restart**. The new importer only needs an editor update. Keep your existing Vodka integration.
+**Upgrading from v1.3.0 or v1.3.1?** Save your project, then use **Settings → Check for updates → Update and restart**. Close the game and launcher. In the top-right **Larp** panel, choose **Update** to refresh the installed plugin. Updating the editor alone leaves the old ASI in place.
 
-1. Download [Vinyl Studio v1.3.1 for Windows x64](https://github.com/drdredd007/VinylStudio/releases/download/v1.3.1/VinylStudio-v1.3.1-windows-x64.zip). If you are upgrading from v1.2.1, [back up your work](#what-to-keep) before continuing.
-2. Extract the whole archive into a writable folder outside the game. Run **VinylStudio.exe** and choose your **Game** folder. For in-game use, also select the main **Vodka 0.7.2** folder.
-3. With the game and launcher closed, click the Vodka indicator at the top right and choose **Install**. Existing users should [back up and migrate](#backup-and-migration) first.
+1. Download [Vinyl Studio v1.3.2 for Windows x64](https://github.com/drdredd007/VinylStudio/releases/download/v1.3.2/VinylStudio-v1.3.2-windows-x64.zip). If you are upgrading from v1.2.1, [back up your work](#what-to-keep) before continuing.
+2. Extract the entire archive to a writable folder outside the game. Run **VinylStudio.exe** and select your **Game** folder. For in-game use, select your Larp runner as well.
+3. Close the game and launcher. Open the **Larp** panel at the top right and choose **Install**. If the panel offers **Switch to ASI**, [back up your library](#backup-and-migration) first.
 4. Choose a car. Press **Ctrl+N**, give the project a name, add a stripe or text and press **Ctrl+S**. Try the [Comet Retro walkthrough](#make-a-comet-retro-livery) below.
-5. Choose **Add to game → Build mod**. After **Mod ready**, launch the game through Vodka. Take that car to **Vice Auto Customs → Appearance → Customizable Liveries → Vinyl Studio**. Press **↑ / ↓** within the series to choose your design.
+5. Choose **Add to game → Build mod**. After **Mod ready**, launch the game through your selected runner. Take that car to **Vice Auto Customs → Appearance → Customizable Liveries → Vinyl Studio**. Press **↑ / ↓** within the series to choose your design.
 
-The [v1.3.1 release notes](https://github.com/drdredd007/VinylStudio/releases/tag/v1.3.1) cover image import and compatibility. The portable ZIP includes the .NET Desktop Runtime and image codecs. You can compare its SHA-256 with the [published checksum](https://github.com/drdredd007/VinylStudio/releases/download/v1.3.1/VinylStudio-v1.3.1-windows-x64.zip.sha256) before extracting it. Previous releases [v1.3.0](https://github.com/drdredd007/VinylStudio/releases/tag/v1.3.0) and [v1.2.1](https://github.com/drdredd007/VinylStudio/releases/tag/v1.2.1) remain available for rollback with a matching library backup.
+The [v1.3.2 release notes](https://github.com/drdredd007/VinylStudio/releases/tag/v1.3.2) cover runner compatibility and licensing. The Windows ZIP includes the .NET Desktop Runtime and image codecs. Compare its SHA-256 with the [published checksum](https://github.com/drdredd007/VinylStudio/releases/download/v1.3.2/VinylStudio-v1.3.2-windows-x64.zip.sha256) before extracting it. [Previous versions](https://github.com/drdredd007/VinylStudio/releases) remain available for rollback with a matching library backup.
 
 ## Set up the editor
 
 The Windows package includes .NET. Keep **VinylBridge.exe** beside **VinylStudio.exe** and keep the rest of the extracted folder together. The game and launcher are separate installations.
 
-![Game folder, optional Vodka folder and language selector](Docs/setup.png)
+![Game folder, optional Larp runner and language selector](Docs/setup.png)
 
-In **Connect your game**, choose English or Russian and use **Browse…** for each folder.
+In **Connect your game**, choose English or Russian. Use **Browse…** to select a folder or **EXE…** to point to a specific runner.
 
-| Field | Folder to select |
+| Field | What to select |
 | --- | --- |
 | **Game folder** | The directory containing `levels.rpf`, `packs.rpf`, `data.rpf` and `game_scarlett_master.exe`. Its parent also works if the child folder is named `Game`. The editor checks for `data/ttdb/vehicles/ttdb_vehicles_loose_1_1.ttpf` as well. |
-| **Vodka folder · Optional** | The main folder containing `vodka.exe` and `launcher-config.json`, outside `Game`. Check the suggested path if you have several installations. Clear it to work on projects and PNGs without Vodka. |
+| **Larp runner · Folder or EXE · Optional** | Select the directory containing `larp.exe` or `vodka.exe` outside `Game`. For any other filename, or if both are present, choose the actual runner with **EXE…**. The runner is the program that loads `mods`, separate from a launcher UI such as `vodka-launcher.exe`. Clear the field for editor-only use. |
 
 Click **Open editor**. Use the gear icon to reopen **Settings** and click **Apply** after changing the folders or language. Vehicle meshes, UVs and names come from your local installation. The editor never starts the game.
 
-### Connect Vodka 0.7.2
+### Connect Larp
 
-1. If `launcher-config.json` is missing, open the Vodka launcher, select the same game directory, enable native mods and close the launcher so it saves the settings.
-2. Close both the game and the launcher before changing the integration. In the top-right **Vodka** panel, check the paths and click **Install**. If it offers **Switch to ASI**, follow [Backup and migration](#backup-and-migration).
-3. **ASI connected** confirms that the editor verified the installed `mods/VinylStudio.asi`. It cannot confirm which cards appear in a running game.
+Vinyl Studio v1.3.2 uses the native Larp mod loader. Vodka is one example. The editor accepts a Windows x64 runner without a specific version, build stamp or filename. The plugin needs the standard Larp game launch and file-reading behaviour, and a supported game data layout. A fork that only supports scripts or redirects ASIs to a different host may behave differently.
 
-Vodka loads the ASI through its built-in mod support. The module supplies the additional catalogue records, labels and textures in memory during the session. A fresh install leaves the game archives, Vodka executables and launcher settings intact. Use the usual Vodka launcher. No second launcher, VISE or filesystem driver is required.
+1. Enable native mods in your runner and select the same game directory in both programs. `launcher-config.json` is optional. When present, the editor checks the configured game and runner paths, disabled mods and conflicting copies of the plugin.
+2. Close both the game and the launcher. In the top-right **Larp** panel, check the selected EXE and the destination `mods/VinylStudio.asi` beside it. Click **Install** for a fresh setup or **Update** to replace a managed copy. For **Switch to ASI**, follow [Backup and migration](#backup-and-migration).
+3. **ASI connected** confirms the installed plugin file. Build your mod, start the game normally and check `mods/VinylStudio/native-session.log`. Look for the current process ID and a **Ready** line matching `native.txt`. Then check your design in the workshop.
+4. If a separate ASI host such as ViceHook takes over files in its own folder, keep `VinylStudio.asi` and its `VinylStudio` library together in the runner’s native `mods` folder. Use a separate directory for the other host and its plugins if your launcher supports one.
+
+The plugin adds catalogue records, labels and textures in memory during the session. A fresh install leaves game archives, runner executables and launcher settings intact. No second launcher, VISE or filesystem driver is required.
 
 ## Make a Comet Retro livery
 
@@ -87,15 +92,15 @@ See [all 99 solid-colour spoilers and the UV-mapped splitter](Docs/BodyParts.md)
 | **Save** · Ctrl+S | Writes an editable `.vinyl` with layers, embedded images, the preview paint and selected parts. The workshop stays as it was. |
 | **Save copy** · Ctrl+Shift+S | Creates an independent project with a new ID and switches to that copy. Give it a distinct file name and check the new project title. Building it creates a separate card. |
 | **PNG** · Ctrl+E | Exports a transparent 2048 × 2048 body atlas. It omits the preview paint, selection marks and separate spoiler colour. With only a solid spoiler there is no body PNG to write. |
-| **Add to game → Build mod** | Builds a local set with the new design and your existing library. It includes a copy of each project and the shared data Vodka loads next time. |
+| **Add to game → Build mod** | Builds a local set with the new design and your existing library. It includes a copy of each project and the shared data the plugin loads next time. |
 | **Update mod** | Rebuilds the existing card for the same project and vehicle. Use **My mods → Edit** to reopen the published copy even if you moved the original file. |
 
 To make a second card, use **Save copy** inside the editor. Duplicating the file in Explorer preserves the original project ID. Changing vehicles clears selected parts. Check layer placement and UV seams again on the new body.
 
 ## Find your design in the workshop
 
-1. Choose **Add to game → Build mod** and wait for **Mod ready**. If the button is disabled, check the message below the layer properties and [connect Vodka](#connect-vodka-072) if needed.
-2. Fully exit any running game and launch it through your usual Vodka launcher with native mods enabled. No changes are applied to a session that is already running.
+1. Choose **Add to game → Build mod** and wait for **Mod ready**. If the button is disabled, check the message below the layer properties and [connect Larp](#connect-larp) if needed.
+2. Fully exit any running game and launch it through your usual launcher with native mods enabled. No changes are applied to a session that is already running.
 3. Drive the matching vehicle to **Vice Auto Customs**. If you painted a part, fit the matching variant through the bodywork menu. Allow for the separate purchase of the part.
 4. Open **Appearance → Customizable Liveries → Vinyl Studio**. The series can contain several designs. Use **↑ / ↓** to cycle through styles and check the project title and preview.
 5. Check the displayed price and confirm the purchase using the shop prompt. The icon and standard price come from a stock template. The game may charge again when you return to an earlier design.
@@ -154,7 +159,7 @@ Vinyl Studio includes an updater starting with v1.3.0. If you use v1.2.1, first 
 3. Click **Update and restart**. If the editor asks about unsaved changes, choose **Yes** and save the project. Cancelling the prompt or the save dialog stops the update. Choosing **No** discards the unsaved changes on restart.
 4. The editor downloads the Windows ZIP, checks SHA-256, verifies the package files and makes a backup. After restarting it reopens your saved project if the file is still available. You can cancel during the download or preparation.
 
-Keep `VinylStudio.files.txt` with the app. It lists the files the updater owns. Your project folders, settings and Vodka library stay in place. The **Update** button in the **Vodka** panel is a separate action for the ASI. An editor update never installs that plugin automatically.
+Keep `VinylStudio.files.txt` with the app. It lists the files the updater owns. Your project folders, settings and mod library stay in place. The **Update** button in the **Larp** panel is a separate action for the ASI. An editor update never installs that plugin automatically.
 
 If a check fails, you can retry in **Settings**. If installation fails, the updater attempts to restore the previous build. Its files are in `VinylStudio-backup-…/previous` inside the editor folder. If recovery fails, close all copies and keep that backup and your projects before extracting a clean build. See [what to keep](#what-to-keep).
 
@@ -164,12 +169,12 @@ If a check fails, you can retry in **Settings**. If installation fails, the upda
 
 Close the editor, game and launcher before copying an installation. Save your working `.vinyl` files in a regular folder outside `Game` and the installed mod library. The default folder is **Projects** beside the editor, with **Documents/Vinyl Studio/Projects** as a fallback. Settings normally live in `%LOCALAPPDATA%/VinylStudio/settings.json`. If you use `settings.local.json` beside the editor, keep that file too.
 
-Back up the **entire** `Vodka/mods/VinylStudio` folder, the matching `Vodka/mods/VinylStudio.asi` if installed, and `Vodka/launcher-config.json`. The library folder holds `card-ids.json`, the projects and compiled data in `sets`, and the active and previous selection files `native.txt` and `native.previous.txt`. Keep them together. Copying one `.vinyl` is enough to share an editable design. The recipient needs a compatible installation to build their own mod.
+Back up the **entire** `mods/VinylStudio` folder, the matching `mods/VinylStudio.asi` if installed, and `launcher-config.json` if present. All paths are relative to the runner folder. The library folder holds `card-ids.json`, the projects and compiled data in `sets`, and the active and previous selection files `native.txt` and `native.previous.txt`. Keep them together. Copying one `.vinyl` is enough to share an editable design. The recipient needs a compatible installation to build their own mod.
 
 ### Move from an older integration
 
-1. Extract the v1.3.1 ZIP into a fresh folder. In **Settings**, choose the main Vodka folder. A legacy `CometCore` subfolder cannot host the new integration.
-2. If offered, choose **Switch to ASI** in the Vodka panel. For a recognised VinylHost setup the editor backs up the launcher configuration and restores its executable path to `vodka.exe`. It disables the old set and keeps the source projects. The migration backups in `mods/VinylStudio` can include `launcher-config.before-native.json` and `legacy-active.txt`.
+1. Extract the v1.3.2 ZIP into a fresh folder. In **Settings**, choose the main Vodka folder. A legacy `CometCore` subfolder cannot host the new integration.
+2. If offered, choose **Switch to ASI** in the Larp panel. For a recognised VinylHost setup the editor backs up the launcher configuration and restores its executable path to `vodka.exe`. It disables the old set and keeps the source projects. The migration backups in `mods/VinylStudio` can include `launcher-config.before-native.json` and `legacy-active.txt`.
 3. Open **My mods → Migrate designs** when offered. Earlier replacement designs become separate cards. Review their titles after migration. Purchases tied to the old product IDs do not transfer.
 4. Restart the game through Vodka. Check each style in the workshop before discarding your backup.
 
@@ -177,15 +182,15 @@ Back up the **entire** `Vodka/mods/VinylStudio` folder, the matching `Vodka/mods
 
 - **My mods → Remove from mod** rebuilds the active set without that project. Your separately saved files remain available. Removing a design does not refund a purchase.
 - **My mods → Restore set** swaps the active and previous sets when available. If the dialog says the previous selection is off, restoring it disables the library. Use the same command again to bring it back. Keep an independent backup for older versions.
-- **Vodka → Disconnect** removes the managed ASI and keeps your designs. The old loader stays disabled. Restart the game after changing the active set or integration.
+- **Larp → Disconnect** removes the managed ASI and keeps your designs. The old loader stays disabled. Restart the game after changing the active set or integration.
 
 ## Troubleshooting
 
 | Symptom | What to check |
 | --- | --- |
-| The editor cannot find a file | Extract the whole archive. Check the game folder against the files listed in [setup](#set-up-the-editor). Change the game path first, then recheck the suggested Vodka path. |
-| The Vodka panel says **Disabled** or **Check setup** | Check the 0.7.2 build, matching game paths, native mods setting, `LARP_NO_MODS=1` and a possible `mods/VinylStudio/disabled` marker. A second ASI in a higher-priority mod folder can conflict. The editor leaves unmanaged or modified plugins untouched. Back up and identify their owner before changing anything. |
-| **ASI connected**, but no new style | Confirm **Mod ready**, restart through the selected Vodka installation and check the exact car, shop and series. Try **↑ / ↓**. Check `mods/VinylStudio/native-session.log` after launch if present. |
+| The editor cannot find a file | Extract the whole archive. Check the game folder against the files listed in [setup](#set-up-the-editor). Change the game path first, then recheck the selected runner path. |
+| The Larp panel says **Disabled** or **Check setup** | Check the Windows x64 core, matching game paths, native mods setting, `LARP_NO_MODS=1` and a possible `mods/VinylStudio/disabled` marker. A second ASI in a higher-priority mod folder can conflict. The editor leaves unmanaged or modified plugins untouched. Back up and identify their owner before changing anything. |
+| **ASI connected**, but no new style | Confirm **Mod ready**, restart through the selected runner and check the exact car, shop and series. Try **↑ / ↓**. Check `mods/VinylStudio/native-session.log` after launch if present. |
 | The colour or lettering looks wrong | Check the layer’s projection, stacking order, opacity and **Readable on both sides**. Inspect the UV view for seams. Verify that the exact part variant is fitted in the shop. |
 | PNG or mod export is blocked | Resolve any preview-only finish under **Body parts**. A project containing only a solid spoiler can go straight to **Add to game**. Check the workshop title and library limits as well. |
 | A build fails | A failed build leaves the previous active set selected. Keep the error message, check the project and free space, and retry. The editor switches `mods/VinylStudio/native.txt` only after verifying the new set. |
@@ -196,6 +201,10 @@ Back up the **entire** `Vodka/mods/VinylStudio` folder, the matching `Vodka/mods
 - A project supports 80 layers and up to 48 MiB of embedded images. Each image can be up to 20 MiB, 26 megapixels and 8192 pixels on either axis. Projects with selected parts use format v2. Projects without parts keep v1.
 - The editor’s `Cache/shop-v2` holds up to 96 MiB of compressed table data. It can be cleared with the editor closed. Leave the published library intact.
 
-Offline checks cover local model data, export and catalogue links. Wheels, glass and lighting in the preview are approximate. The optional [read-only catalogue viewer](https://github.com/drdredd007/VinylStudio/blob/main/Scripts/Diagnostics/README.md) lists designs on disk. With a save loaded anywhere, press **F5 in the viewer** to check registration in the running game. Appearance, displayed price, purchase, repainting and persistence after reloading still require in-game checks. Vinyl Studio does not edit saves or grant purchases.
+Offline checks cover local model data, export and catalogue links. Wheels, glass and lighting in the preview are approximate. The optional [read-only catalogue viewer](https://github.com/drdredd007/VinylStudio/blob/main/Scripts/Diagnostics/README.md) lists designs on disk. For Vodka, with a save loaded anywhere, press **F5 in the viewer** to check registration in the running game. Appearance, displayed price, purchase, repainting and persistence after reloading still require in-game checks. Vinyl Studio does not edit saves or grant purchases.
 
 The editor reads local data with a pinned [OpenRage revision](https://github.com/ragetools/openrage/tree/5f5c0d5dd4e38c6938434a289377b9694ededafc). The distribution excludes extracted meshes, game textures, saves and personal projects. See [third-party notices](ThirdParty.txt) and the [OpenRage license](Docs/OpenRage-LICENSE.txt).
+
+## License
+
+Vinyl Studio’s own code and documentation are available under the [MIT License](https://github.com/drdredd007/VinylStudio/blob/main/LICENSE). You can use, modify and redistribute the project, including in other compatibility layers. Keep the copyright and permission notice in copies or substantial portions. The portable ZIP includes the license in `ThirdParty.txt`. Dependencies retain their own licenses. The license does not grant rights to game assets or imported artwork.

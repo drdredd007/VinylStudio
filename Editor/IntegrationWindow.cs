@@ -7,7 +7,7 @@ public sealed partial class Dialogs
     internal enum IntegrationResult{Close, Settings, Install, Remove, Recheck}
     internal static IntegrationResult IntegrationWindow(Window owner,Installation profile,LinkStatus status){
         var result=IntegrationResult.Close;
-        var d=new Dialogs(owner,T("Интеграция с Vodka","Vodka integration"),status.Info,574);
+        var d=new Dialogs(owner,T("Нативные моды Larp","Native Larp mods"),status.Info,574);
         void Row(string caption,string value){
             var grid=new StackPanel{Margin=new Thickness(0,4,0,9)};
             grid.Children.Add(new TextBlock{Text=caption,Foreground=ColorOf("#AAB4BC"),FontSize=11,FontWeight=FontWeights.SemiBold});
@@ -19,9 +19,9 @@ public sealed partial class Dialogs
         var heading=new DockPanel();
         var label=new TextBlock{Text=profile.Companion?"SAMURAI":status.Title,Foreground=ColorOf(status.Expanded?"#D3FA63":"#FFC681"),FontWeight=FontWeights.SemiBold};
         DockPanel.SetDock(label,Dock.Right);heading.Children.Add(label);
-        heading.Children.Add(new TextBlock{Text=status.Build.Length==0?"Vodka":"Vodka   ·   "+status.Build,FontWeight=FontWeights.SemiBold,MaxWidth=320,HorizontalAlignment=HorizontalAlignment.Left});
+        heading.Children.Add(new TextBlock{Text=status.Build.Length==0?"Larp":profile.RunnerName+"   ·   "+status.Build,TextTrimming=TextTrimming.CharacterEllipsis,FontWeight=FontWeights.SemiBold,MaxWidth=320,HorizontalAlignment=HorizontalAlignment.Left});
         box.Children.Add(heading);
-        box.Children.Add(new TextBlock{Text=profile.Vodka.Length==0?T("Папка не выбрана","No folder selected"):profile.Vodka,FontSize=12,Foreground=ColorOf("#B9C1C9"),TextWrapping=TextWrapping.Wrap,Margin=new Thickness(0,5,0,0)});
+        box.Children.Add(new TextBlock{Text=profile.HostFolder.Length==0?T("Ядро не выбрано","No runner selected"):profile.RunnerPath,FontSize=12,Foreground=ColorOf("#B9C1C9"),TextWrapping=TextWrapping.Wrap,Margin=new Thickness(0,5,0,0)});
         d.body.Children.Add(card);
         Row(T("ИГРА","GAME"),profile.Game);
         if(status.CanInstall||status.Managed)
@@ -32,13 +32,13 @@ public sealed partial class Dialogs
             d.Note(T("Если лаунчер использует VinylHost, редактор сохранит копию настроек и вернёт путь к vodka.exe. Резервные копии останутся в mods\\VinylStudio.",
                      "If the launcher uses VinylHost, the editor will back up its settings and restore the path to vodka.exe. Backups stay in mods\\VinylStudio."),true);
         }else if(status.CanInstall){
-            d.Note(T("Vodka загрузит мод из папки mods. Настройки лаунчера и файлы игры останутся без изменений.",
-                     "Vodka loads the plugin from its mods folder. Launcher settings and game files stay unchanged."));
+            d.Note(T("Ядро Larp загрузит мод из папки mods. Настройки лаунчера и файлы игры останутся без изменений.",
+                     "The Larp runner loads the plugin from its mods folder. Launcher settings and game files stay unchanged."));
         }else if(status.Ready){
             d.Note(T("Индикатор подтверждает установку. Наличие карточек в мастерской проверяется в игре.",
                      "The indicator verifies installation. Check the workshop in game to confirm the new cards appear."));
         }
-        if(profile.Companion||File.Exists(Path.Combine(profile.Vodka,"CometCore","vodka.exe")))
+        if(profile.Companion||File.Exists(Path.Combine(profile.HostFolder,"CometCore","vodka.exe")))
             d.Note(T("Профиль CometCore сохранён для SAMURAI. Прежний рисунок «Ретрогонщик» находится в «Уникальных окрасках».",
                      "CometCore keeps the legacy SAMURAI mod. Find Retro Racer under Unique Liveries."));
         void Pick(IntegrationResult item){result=item;d.DialogResult=true;}
@@ -48,7 +48,7 @@ public sealed partial class Dialogs
         if(status.CanInstall){
             d.Add(status.Migration?T("Перейти на ASI","Switch to ASI"):status.Managed?T("Обновить","Update"):T("Установить","Install"),()=>Pick(IntegrationResult.Install),true);
         }else if(status.Mode==LinkMode.None){
-            d.Add(T("Выбрать Vodka","Choose Vodka"),()=>Pick(IntegrationResult.Settings),true);
+            d.Add(T("Выбрать ядро","Choose runner"),()=>Pick(IntegrationResult.Settings),true);
         }else d.Add(T("Проверить","Recheck"),()=>Pick(IntegrationResult.Recheck),true);
         d.ShowDialog();return result;
     }
@@ -64,10 +64,10 @@ public partial class MainWindow
     void ApplyIntegration(LinkStatus status){
         link=status;
         var version=Regex.Match(status.Build,@"\d+\.\d+\.\d+");
-        LinkProduct.Text=version.Success?"Vodka "+version.Value:"Vodka";
+        LinkProduct.Text=version.Success&&store.Location.IsVodka?"Larp · "+version.Value:"Larp";
         LinkSign.Text=store.Location.Companion?"SAMURAI":status.Title;
         LinkLamp.Fill=Brush(status.Expanded?"#D3FA63":status.Mode==LinkMode.None?"#94A1AD":status.Mode==LinkMode.Invalid?"#FF8D70":"#FFC56F");
-        LinkButton.ToolTip=status.Info+(store.Location.Vodka.Length==0?"":"\n"+store.Location.Vodka);
+        LinkButton.ToolTip=status.Info+(store.Location.RunnerPath.Length==0?"":"\n"+store.Location.RunnerPath);
         ConnectButton.Visibility=status.CanInstall||status.Mode==LinkMode.None?Visibility.Visible:Visibility.Collapsed;
         ConnectButton.Content=status.Mode switch{
             LinkMode.None=>T("Выбрать","Connect"),
@@ -89,11 +89,11 @@ public partial class MainWindow
                 bool remove=choice==Dialogs.IntegrationResult.Remove;
                 if(remove&&MessageBox.Show(this,T("Удалить VinylStudio.asi? Работы сохранятся. Прежний загрузчик останется отключённым.",
                     "Remove VinylStudio.asi? Your work is kept. The previous loader will stay disabled."),"Vinyl Studio",MessageBoxButton.YesNo,MessageBoxImage.Question)!=MessageBoxResult.Yes)return;
-                SetBusy(true,T("Подключение Vodka","Vodka integration"),store.Location.Vodka);
+                SetBusy(true,T("Подключение Larp","Larp integration"),store.Location.RunnerPath);
                 await Task.Run(()=>integration.Change(remove));
                 Tell(remove?T("Мод ASI отключён. Библиотека сохранена.","ASI disconnected. Your library is kept."):
                           link.Migration?T("ASI подключён. Открой «Мои моды» и нажми «Перенести работы».","ASI connected. Open My mods and choose Migrate designs."):
-                          T("ASI подключён. Запускай игру через обычный лаунчер Vodka.","ASI connected. Start the game from your usual Vodka launcher."));
+                          T("ASI подключён. Запускай игру через обычный лаунчер.","ASI connected. Start the game from your usual launcher."));
             }
             RefreshIntegration();
             if(choice==Dialogs.IntegrationResult.Recheck)Tell(link.Info,!link.Ready);

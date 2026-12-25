@@ -16,7 +16,7 @@ from pathlib import Path
 # 1.0.2.1 only. Validate the mapped image and a stock item before reading
 # requested cards. A vehicle's part vector lives in SPECS, not the optional
 # slot list associated with a currently loaded 3D model.
-VERSION = "0.7.2"
+SESSION = re.compile(r"VinylStudio\.asi \| (?:native|Vodka 0\.7\.2) \| pid ([1-9][0-9]{0,9})")
 BUILD = "1.0.2.1"
 REFERENCE = Path(__file__).with_name("catalog-1.0.2.1.json")
 WIDE = (0x9D559D03, 0x30D0F378, 0xE5D8A3874CCC4C3D, 0x800)
@@ -191,13 +191,21 @@ def manifest(doc, generation, cards, vehicles):
     return result, skipped
 
 
+def session_pid(lines):
+    # Accept both the native receipt and the previous plugin's literal header.
+    match = SESSION.fullmatch(lines[0] if lines else "")
+    if not match or int(match[1]) >= 1 << 32:
+        raise Unavailable("no supported session PID for this installation")
+    return int(match[1])
+
+
 def session(folder, pid, generation, started):
     path = folder / "native-session.log"
     if regular(path).st_mtime < started - 2:
         raise Unavailable("native-session.log predates this process")
     lines = small(path, 16384, prefix=True).splitlines()
-    if not lines or lines[0] != f"VinylStudio.asi | Vodka {VERSION} | pid {pid}":
-        raise Unavailable("native-session.log does not match the requested PID and Vodka version")
+    if session_pid(lines) != pid:
+        raise Unavailable("native-session.log does not match the requested PID")
     if f"Ready {generation}" not in lines:
         reason = next((line for line in lines if line.startswith(("Skipped", "Disabled", "Ready "))), "no Ready message")
         raise Unavailable(f"current generation was not confirmed at launch ({reason}). Restart after export")
@@ -213,11 +221,7 @@ def from_vodka(path, library):
     folder = (library or path.parent / "mods" / "VinylStudio").absolute()
     regular(folder)
     first = small(folder / "native-session.log", 16384, prefix=True).splitlines()
-    prefix = f"VinylStudio.asi | Vodka {VERSION} | pid "
-    match = re.fullmatch(re.escape(prefix) + r"([1-9][0-9]{0,9})", first[0] if first else "")
-    if not match or int(match[1]) >= 1 << 32:
-        raise Unavailable("no supported session PID for this installation")
-    return path, folder, int(match[1])
+    return path, folder, session_pid(first)
 
 
 def launch_log(root, pid, started):
@@ -280,7 +284,8 @@ def launch_header(log, started):
         raise Unavailable("expected a regular Vodka launch log")
     if metadata.st_mtime < started - 2:
         raise Unavailable("launch log predates this PID")
-    marker = b"VODKA-BUILD-ID:"
+    # Identify the last boot even when an unstamped core has just started.
+    markers = (b"VODKA-BUILD-ID:", b"[launcher] Play ")
     with log.open("rb") as stream:
         stream.seek(0, 2)
         end, following = stream.tell(), b""
@@ -288,17 +293,20 @@ def launch_header(log, started):
             start = max(0, end - 512 * 1024)
             stream.seek(start)
             block = stream.read(end - start).replace(b"\0", b"") + following
-            pos = block.rfind(marker)
+            pos = max(block.rfind(marker) for marker in markers)
             if pos >= 0:
                 return block[pos:].decode("utf-8", "replace")
             following = block[:512 * 1024]
             end = start
-    raise Unavailable("no Vodka build ID. Supply the log of this game launch with -Log")
+    raise Unavailable("no Vodka startup entry. Supply the log of this game launch with -Log")
+
+
+def launcher_label(header):
+    match = re.match(r"VODKA-BUILD-ID:([A-Za-z0-9._+/-]{1,149});", header)
+    return match[1] if match else "native"
 
 
 def mapped(header, folder):
-    if not re.match(r"VODKA-BUILD-ID:v?0\.7\.2(?=[-+; \r\n])", header):
-        raise Unavailable("unsupported Vodka build. Expected v0.7.2")
     if not re.search(r"\bbuild\s+Series X 1\.0\.2\.1\b", header) or not re.search(r"\btitle\s+7952987A\b", header, re.I):
         raise Unavailable("expected Series X 1.0.2.1 and title 7952987A. Check the latest boot")
     plugins = re.findall(r"Mod VinylStudio loaded \((.+?\.asi)\)\.", header, re.I)
@@ -697,12 +705,13 @@ def check(pid, log, library, vodka=None, required=None):
         folder = (library or process.path.parent / "mods" / "VinylStudio").absolute()
         log = log or launch_log(process.path.parent, pid, process.started)
         generation, works, skipped = load_library(folder, pid, process.started, cards, vehicles)
-        base = mapped(launch_header(log, process.started), folder)
+        header = launch_header(log, process.started)
+        base = mapped(header, folder)
         identity(process.read, base)
         results = snapshot(process.read, base, works, cards, vehicles, required)
         if (generation, works, skipped) != load_library(folder, pid, process.started, cards, vehicles):
             raise Unavailable("active generation changed during the check. Retry")
-    return dict(status=summarize(results), pid=pid, vodka=VERSION, game=BUILD,
+    return dict(status=summarize(results), pid=pid, vodka=launcher_label(header), game=BUILD,
                 generation=generation, vehicles=results, skipped_existing_slots=skipped,
                 required_feature_count=required,
                 feature_counts=feature_counts([row for v in results for row in v["cards"]]))

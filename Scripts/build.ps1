@@ -78,6 +78,9 @@ try {
     if (!(Test-Path -LiteralPath "$package\VinylStudio.exe") -or !(Test-Path -LiteralPath "$package\VinylStudio.dll")) {
         throw 'Missing editor'
     }
+    $notices = [IO.File]::ReadAllText("$package\ThirdParty.txt").ReplaceLineEndings()
+    $license = [IO.File]::ReadAllText("$root\LICENSE").ReplaceLineEndings().Trim()
+    if (!$notices.Contains($license)) { throw 'Missing Vinyl Studio license in the package' }
     # Never include local projects, personal paths, derived archives or test output.
     & "$PSScriptRoot\write-manifest.ps1" -Package $package
     Write-Host "Built $package"

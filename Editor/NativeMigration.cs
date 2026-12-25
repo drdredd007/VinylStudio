@@ -39,11 +39,12 @@ internal sealed partial class Integration
         if(Convert.ToHexString(SHA256.HashData(file))!=old.Host)
             throw new InvalidDataException(T("VinylHost.exe отличается от установленного редактором. Проверь прежнюю установку.","VinylHost.exe differs from the installed copy. Check the previous installation."));
     }
-    bool PrepareMigration(byte[] current,string? chosen,Changes? changes){
+    bool PrepareMigration(byte[]? current,string? chosen,Changes? changes){
         var host=Path.Combine(Home,"VinylHost.exe");
-        bool hosted=PointsTo(chosen,host);
-        if(!hosted&&!PointsTo(chosen,core))
-            throw new IOException(T("В Vodka выбрано другое ядро. Проверь «Настройки → Папки» в лаунчере.","Vodka uses another core. Check Settings → Folders in the launcher."));
+        var selected=string.IsNullOrWhiteSpace(chosen)?null:Path.GetFullPath(chosen,Home);
+        bool hosted=location.IsVodka&&current!=null&&PointsTo(selected,host);
+        if(selected!=null&&!hosted&&!PointsTo(selected,core))
+            throw new IOException(T("В лаунчере выбрано другое ядро. Проверь путь к EXE.","Your launcher uses another runner. Check the EXE path."));
         void Backup(string name,byte[] content){
             var file=InFolder(name);
             var prior=Read(file,MaxConfig);
@@ -52,8 +53,8 @@ internal sealed partial class Integration
             changes?.Set(file,prior,content);
         }
         if(hosted){
-            ValidateLegacyHost(current,host);
-            Backup("launcher-config.before-native.json",current);
+            ValidateLegacyHost(current!,host);
+            Backup("launcher-config.before-native.json",current!);
         }
         // Old sets can contain obsolete registration data. Preserve their
         // source projects for a fresh export, never select one as native.txt.
@@ -67,7 +68,7 @@ internal sealed partial class Integration
             Backup("legacy-active.txt",pointer!);
             changes?.Set(active,pointer,"off"u8.ToArray());
         }
-        if(hosted)changes?.Set(config,current,SelectRunner(current,core));
+        if(hosted)changes?.Set(config,current,SelectRunner(current!,core));
         return hosted||migrateLibrary;
     }
 

@@ -99,10 +99,10 @@ internal static class Smoke
             Directory.CreateDirectory(Path.GetDirectoryName(f)!);
             File.WriteAllBytes(f,[0x21]);
         }
-        Check(Installation.FindVodka(game)=="","Unexpected launcher");
-        Check(Installation.Check(game,"","en").Vodka=="","Editor-only mode");
+        Check(Installation.FindRunner(game)=="","Unexpected launcher");
+        Check(Installation.Check(game,"","en").HostFolder=="","Editor-only mode");
         File.WriteAllBytes(Path.Combine(host,"vodka.exe"),[0x21]);
-        Check(Installation.FindVodka(sandbox)==host,"Find adjacent launcher");
+        Check(Installation.FindRunner(sandbox)==Path.Combine(host,"vodka.exe"),"Find adjacent launcher");
         foreach(var language in new[]{"en","ru"}){
             Ui.Language=language;
             var config=Installation.Check(sandbox,host,language);
@@ -135,19 +135,18 @@ internal static class Smoke
 
     static string CheckIntegration(string root,string game,string host)
     {
-        // Synthetic Vodka headers only. Treat the embedded ASI as data, never load it.
+        // Synthetic x64 headers only. Treat the embedded ASI as data, never load it.
         static void Reject(Action operation,string reason){
             try{operation();}
             catch(Exception e)when(e is IOException or UnauthorizedAccessException or InvalidDataException){return;}
             throw new InvalidOperationException(reason);
         }
         static string Hash(byte[] bytes)=>Convert.ToHexString(System.Security.Cryptography.SHA256.HashData(bytes));
-        static byte[] Core(string label){
-            // Exercise the build marker spanning two scanner blocks.
-            var fake=new byte[512*1024+256];
+        static byte[] Core(string? label=null){
+            var fake=new byte[1024];
             fake[0]=0x4d;fake[1]=0x5a;fake[60]=128;
             fake[128]=0x50;fake[129]=0x45;fake[132]=0x64;fake[133]=0x86;
-            System.Text.Encoding.ASCII.GetBytes("VODKA-BUILD-ID:"+label+"; LARP_NO_MODS").CopyTo(fake,512*1024-7);
+            if(label!=null)System.Text.Encoding.ASCII.GetBytes("VODKA-BUILD-ID:"+label+";").CopyTo(fake,512);
             return fake;
         }
         var core=Path.Combine(host,"vodka.exe");
@@ -169,14 +168,69 @@ internal static class Smoke
               ",\"modsDir\":"+JsonSerializer.Serialize(priority)+",\"larpExe\":"+JsonSerializer.Serialize(path)+
               "},\n \"other\":{\"larpExe\":\"kept\"}, \"unsupported\":[1,2.0], \"shader\":"+JsonSerializer.Serialize(shader)+
               ",\"launch\":{\"disableNativeMods\":"+JsonSerializer.Serialize(off)+"} }")];
+        // Generic runners have no obligation to ship Vodka's GUI or config.
+        var generic=Path.Combine(root,"Larp");
+        Directory.CreateDirectory(generic);
+        var larp=Path.Combine(generic,"larp.exe");
+        var fork=Path.Combine(generic,"Моя сборка-launcher.exe");
+        var customConfig=Path.Combine(generic,"launcher-config.json");
+        var alternativeAsi=Path.Combine(generic,"mods","VinylStudio.asi");
+        var profile=Path.Combine(root,"fork.json");
+        var sample=Core();
+        File.WriteAllBytes(larp,sample);
+        var plain=Installation.Check(game,generic,"en");
+        Check(plain.RunnerPath==larp&&plain==Installation.Check(game,larp,"en"),"Wrong Larp runner");
+        var nativeLink=new Integration(plain);
+        nativeLink.Change(false);
+        Check(nativeLink.Check().Ready&&File.Exists(alternativeAsi)&&!File.Exists(customConfig),"Larp without a config");
+        nativeLink.Change(true);
+        File.WriteAllBytes(fork,sample);
+        File.WriteAllBytes(Path.Combine(generic,"vodka.exe"),sample);
+        Reject(()=>Installation.Check(game,generic,"en"),"Guessed among runners");
+        File.Delete(larp); File.Delete(Path.Combine(generic,"vodka.exe"));
+        Reject(()=>Installation.Check(game,generic,"en"),"Auto-selected an unknown executable");
+        var selected=Installation.Check(game,fork,"ru");
+        selected.Save(profile);
+        var restored=Installation.Load(profile)!;
+        Check(restored==selected&&Installation.Check(game,restored.RunnerPath,"ru")==selected,"Lost the fork on restart");
+        Check(selected.ModRoot==Path.Combine(generic,"mods"),"Incorrect mods folder for a fork");
+        var other=new Integration(restored);
+        other.Change(false);
+        Check(other.Check().Ready&&!File.Exists(customConfig)&&File.ReadAllBytes(fork).SequenceEqual(sample),"Changed fork files");
+        File.WriteAllBytes(customConfig,Config(fork,off:true));
+        Check(other.Check().Mode==LinkMode.Disabled,"A fork ignored disableNativeMods");
+        File.WriteAllBytes(customConfig,Config(core));
+        Check(other.Check().Mode==LinkMode.Invalid,"A fork ignored another runner");
+        var wrongGame=JsonSerializer.SerializeToUtf8Bytes(new{paths=new{gameDir=root}});
+        File.WriteAllBytes(customConfig,wrongGame);
+        Check(other.Check().Mode==LinkMode.Invalid,"A fork ignored mismatched game roots");
+        File.WriteAllText(customConfig,"{}");
+        Check(other.Check().Ready,"Required optional launcher settings");
+        other.Change(true);
+        Check(!File.Exists(alternativeAsi)&&File.ReadAllText(customConfig)=="{}","Failed to unlink a fork cleanly");
+        Reject(()=>Installation.Check(game,Path.Combine(game,"game_scarlett_master.exe"),"ru"),"Selected the game as runner");
+        File.WriteAllBytes(Path.Combine(generic,"vodka-launcher.exe"),sample);
+        Reject(()=>Installation.Check(game,Path.Combine(generic,"vodka-launcher.exe"),"en"),"Accepted GUI instead of core");
+        File.WriteAllText(profile,"""{"game":"a","vodka":"b","language":"ru","runnerName":"../other.exe"}""");
+        Check(Installation.Load(profile)==null,"Runner escaped the configured folder");
+        Console.WriteLine("Larp folder, explicit fork EXE, optional config, mismatches and profile reload passed.");
         var stock=Config(core);
-        File.WriteAllBytes(core,Core("v0.7.20"));
         File.WriteAllBytes(configPath,stock);
+        File.WriteAllBytes(core,Core());
         var link=new Integration(Installation.Check(game,host,"en"));
-        Check(link.Check().Mode==LinkMode.Invalid,"Unsupported build accepted");
-        Reject(()=>link.Change(false),"Installed on another Vodka version");
-        Check(!Directory.Exists(mods),"Unsupported build was modified");
-        var fake=Core("v0.7.2-local-uw-map1794-gym-vinyl");
+        var x86=Core();x86[132]=0x4c;x86[133]=0x01;
+        var dll=Core();dll[151]=0x20;
+        foreach(var bad in new[]{Array.Empty<byte>(),new byte[1024],x86,dll}){
+            File.WriteAllBytes(core,bad);
+            Check(link.Check().Mode==LinkMode.Invalid,"Non-x64 executable accepted");
+            Reject(()=>link.Change(false),"Installed against an invalid executable");
+            Check(!Directory.Exists(mods),"Invalid installation was modified");
+        }
+        foreach(var label in new[]{"v0.7.2-local-uw-map1794-gym-vinyl","v0.7.20","v0.8.1","da4549a76632-20261219050901","dev"}){
+            File.WriteAllBytes(core,Core(label));
+            Check(link.Check().CanInstall,"Build stamp restricted installation: "+label);
+        }
+        var fake=Core();
         File.WriteAllBytes(core,fake);
         var initial=link.Check();
         Check(initial.Mode==LinkMode.Available&&initial.CanInstall&&initial.Native&&!initial.Migration,"Plain Vodka detection "+initial.Info);
@@ -201,6 +255,9 @@ internal static class Smoke
             link.Change(false);
             var installed=link.Check();
             Check(installed.Managed&&installed.Ready&&installed.Expanded&&installed.Native,"Install "+installed.Info);
+            File.WriteAllBytes(core,Core("some-future-build"));
+            Check(link.Check().Ready,"A launcher update invalidated the installed ASI");
+            File.WriteAllBytes(core,fake);
             using var embedded=typeof(Integration).Assembly.GetManifestResourceStream("VinylStudio.asi")!;
             Check(System.Security.Cryptography.SHA256.HashData(embedded).SequenceEqual(
                 System.Security.Cryptography.SHA256.HashData(File.ReadAllBytes(asi))),"Plugin differs from the embedded resource");
@@ -276,7 +333,7 @@ internal static class Smoke
         Check(link.Check().Ready&&File.ReadAllBytes(backup).SequenceEqual(current),"Reinstall changed the backup");
         link.Change(true);
         Check(File.ReadAllBytes(core).SequenceEqual(fake)&&!File.Exists(busy)&&!File.Exists(Path.Combine(lib,"integrate.lock")),"Core changed or locks left behind");
-        File.WriteAllText(Path.Combine(root,"NATIVE-PASS"),"ASI install, update, conflict detection, migration, rollback and CometCore isolation passed.");
+        File.WriteAllText(Path.Combine(root,"NATIVE-PASS"),"Larp, custom runner, optional config, ASI install and update, conflicts, migration, rollback and CometCore isolation passed.");
         return lib;
     }
 }

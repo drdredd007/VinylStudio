@@ -10,9 +10,10 @@
     <RootNamespace>VinylStudio</RootNamespace>
     <ApplicationIcon Condition="Exists('VinylStudio.ico')">VinylStudio.ico</ApplicationIcon>
     <Product>Vinyl Studio</Product>
-    <Description>Customizable livery editor for Windows</Description>
+    <Description>Windows x64 livery editor for Larp-based compatibility layers with native ASI mods</Description>
+    <PackageLicenseExpression>MIT</PackageLicenseExpression>
     <!-- A tagged build sets Version from its release tag in Scripts/build.ps1. -->
-    <Version>1.3.1</Version>
+    <Version>1.3.2</Version>
     <DebugType>none</DebugType>
     <Deterministic>true</Deterministic>
     <NuGetAudit>false</NuGetAudit>
@@ -31,5 +32,8 @@
   <Target Name="PublishNotices" AfterTargets="Publish">
     <Copy SourceFiles="$(PkgMagick_NET-Q8-x64)/Notice.txt" DestinationFiles="$(PublishDir)ThirdParty.txt" />
     <WriteLinesToFile File="$(PublishDir)ThirdParty.txt" Lines="$([MSBuild]::Escape($([System.IO.File]::ReadAllText('$(MSBuildProjectDirectory)/../ThirdParty.txt'))))" />
+    <!-- Preserve the package allowlist of the v1.3.0 and v1.3.1 updaters. -->
+    <WriteLinesToFile File="$(PublishDir)ThirdParty.txt" Lines="--- Vinyl Studio ---" />
+    <WriteLinesToFile File="$(PublishDir)ThirdParty.txt" Lines="$([MSBuild]::Escape($([System.IO.File]::ReadAllText('$(MSBuildProjectDirectory)/../LICENSE'))))" />
   </Target>
 </Project>

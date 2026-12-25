@@ -15,12 +15,16 @@ public static class Ui
     internal static string StyleKeys=>T("Выбирай стиль стрелками ↑ и ↓.","Use ↑ and ↓ to select a style.");
 }
 
-public sealed record Installation(string Game,string Vodka,string Language)
+// Retain the original on-disk key so v1.3.x profiles and rollbacks keep their folder.
+public sealed record Installation(string Game,[property:System.Text.Json.Serialization.JsonPropertyName("vodka")]string HostFolder,string Language)
 {
     public bool CheckUpdates {get;init;}=true;
-    internal bool Companion=>Vodka.Length>0&&string.Equals(Path.GetFileName(Vodka),"CometCore",StringComparison.OrdinalIgnoreCase)
-        &&File.Exists(Path.Combine(Path.GetDirectoryName(Vodka)??Vodka,"vodka.exe"));
-    internal string ModRoot=>Path.Combine(Companion?Path.GetDirectoryName(Vodka)!:Vodka,"mods");
+    public string RunnerName {get;init;}="vodka.exe";
+    internal string RunnerPath=>HostFolder.Length==0?"":Path.Combine(HostFolder,RunnerName);
+    internal bool IsVodka=>RunnerName.Equals("vodka.exe",StringComparison.OrdinalIgnoreCase);
+    internal bool Companion=>HostFolder.Length>0&&string.Equals(Path.GetFileName(HostFolder),"CometCore",StringComparison.OrdinalIgnoreCase)
+        &&File.Exists(Path.Combine(Path.GetDirectoryName(HostFolder)??HostFolder,"vodka.exe"));
+    internal string ModRoot=>Path.Combine(Companion?Path.GetDirectoryName(HostFolder)!:HostFolder,"mods");
     internal static readonly string[] Required = [
         "levels.rpf", "packs.rpf", "data.rpf", "game_scarlett_master.exe",
         @"data\ttdb\vehicles\ttdb_vehicles_loose_1_1.ttpf"
@@ -35,7 +39,7 @@ public sealed record Installation(string Game,string Vodka,string Language)
             var path=file??SettingsFile;
             if(!File.Exists(path)||new FileInfo(path).Length>32768)return null;
             var value=JsonSerializer.Deserialize<Installation>(File.ReadAllBytes(path),Design.Json);
-            return value is {Language:"ru" or "en",Game:{Length:>0},Vodka:not null}?value:null;
+            return value is {Language:"ru" or "en",Game:{Length:>0},HostFolder:not null}&&RunnerFile(value.RunnerName)?value:null;
         }catch(Exception e)when(e is IOException or UnauthorizedAccessException or JsonException){return null;}
     }
     public void Save(string? file=null)
@@ -57,15 +61,22 @@ public sealed record Installation(string Game,string Vodka,string Language)
             return Path.Combine(folder,"Game");
         return folder;
     }
-    public static string FindVodka(string folder)
+    static bool RunnerFile(string? name)=>!string.IsNullOrWhiteSpace(name)
+        &&name.IndexOfAny(Path.GetInvalidFileNameChars())<0&&name.Length>4
+        &&name.EndsWith(".exe",StringComparison.OrdinalIgnoreCase)
+        &&!new[]{"vodka-launcher.exe","larp-launcher.exe","VinylStudio.exe","VinylBridge.exe","VinylHost.exe","game_scarlett_master.exe"}
+            .Contains(name,StringComparer.OrdinalIgnoreCase);
+    // Only suggest established runner names. An unknown fork is an explicit file choice.
+    static string[] Cores(string folder)=>new[]{"vodka.exe","larp.exe"}
+        .Select(name=>Path.Combine(folder,name)).Where(File.Exists).ToArray();
+    internal static string FindRunner(string folder)
     {
         if(string.IsNullOrEmpty(folder))return "";
         var parent=Path.GetDirectoryName(GameFolder(folder));
         if(parent==null)return "";
-        foreach(var p in new[]{Path.Combine(parent,"Vodka"),parent}){
-            if(File.Exists(Path.Combine(p,"vodka.exe")))return p;
-        }
-        return "";
+        var matches=new[]{Path.Combine(parent,"Vodka"),Path.Combine(parent,"Larp"),parent}
+            .SelectMany(Cores).ToArray();
+        return matches.Length==1?matches[0]:"";
     }
     public static Installation Check(string choice,string launcher,string language)
     {
@@ -73,13 +84,24 @@ public sealed record Installation(string Game,string Vodka,string Language)
         if(!Directory.Exists(game))throw new DirectoryNotFoundException(T("Выбери папку с игрой.","Choose your game folder."));
         foreach(var file in Required)
             if(!File.Exists(Path.Combine(game,file)))throw new FileNotFoundException(T("В этой папке отсутствует ","The selected folder is missing ")+file);
-        var vodka=Normalize(launcher);
-        if(vodka.Length!=0){
-            if(!File.Exists(Path.Combine(vodka,"vodka.exe")))throw new FileNotFoundException(T("Выбери папку с vodka.exe или оставь поле пустым.","Choose the folder containing vodka.exe or clear this field."));
-            if(Inside(game,vodka))throw new IOException(T("Папка модов должна быть за пределами Game.","The mods folder must be outside Game."));
+        var runner=Normalize(launcher);
+        string home="",name="vodka.exe";
+        if(runner.Length!=0){
+            if(Directory.Exists(runner)){
+                var cores=Cores(runner);
+                if(cores.Length!=1)throw new FileNotFoundException(T(
+                    "Нажми EXE и выбери файл ядра Larp в этой папке.","Click EXE and select the Larp runner in this folder."));
+                runner=cores[0];
+            }
+            name=Path.GetFileName(runner);
+            if(!RunnerFile(name)||!File.Exists(runner))throw new FileNotFoundException(T(
+                "Выбери EXE ядра Larp, например larp.exe или vodka.exe, либо очисти поле.",
+                "Choose a Larp runner such as larp.exe or vodka.exe, or clear this field."));
+            home=Path.GetDirectoryName(runner)!;
+            if(Inside(game,home))throw new IOException(T("Папка модов должна быть за пределами Game.","The mods folder must be outside Game."));
         }
         if(Inside(game,AppContext.BaseDirectory))throw new IOException(T("Перемести Vinyl Studio за пределы папки игры.","Move Vinyl Studio outside the game folder."));
-        return new(game,vodka,language=="ru"?"ru":"en");
+        return new(game,home,language=="ru"?"ru":"en"){RunnerName=name};
     }
     public static bool Inside(string folder,string path)
     {
@@ -107,7 +129,7 @@ public sealed partial class Dialogs
         var title=new TextBlock{FontSize=23,FontWeight=FontWeights.SemiBold,Margin=new Thickness(0,23,0,5)};
         var hint=new TextBlock{Foreground=ColorOf("#BBC3C9"),LineHeight=19,TextWrapping=TextWrapping.Wrap};
         grid.Children.Add(title);grid.Children.Add(hint);
-        (TextBox input,TextBlock caption,Button browse) AddPath(string value)
+        (TextBox input,TextBlock caption,Button browse) AddPath(string value,bool runner=false)
         {
             var caption=new TextBlock{FontSize=12,FontWeight=FontWeights.SemiBold,Margin=new Thickness(0,18,0,6)};
             grid.Children.Add(caption);
@@ -117,8 +139,19 @@ public sealed partial class Dialogs
             button.Click+=(_,_)=>{
                 var folder=new OpenFolderDialog{Title=caption.Text,Multiselect=false};
                 if(Directory.Exists(box.Text))folder.InitialDirectory=box.Text;
+                else if(File.Exists(box.Text))folder.InitialDirectory=Path.GetDirectoryName(box.Text);
                 if(folder.ShowDialog(d)==true)box.Text=folder.FolderName;
             };
+            if(runner){
+                var exe=new Button{Content="EXE…",Width=68,Height=37,Margin=new Thickness(8,0,0,0)};
+                exe.Click+=(_,_)=>{
+                    var picker=new OpenFileDialog{Title=caption.Text,Filter="Larp (*.exe)|*.exe",CheckFileExists=true};
+                    if(Directory.Exists(box.Text))picker.InitialDirectory=box.Text;
+                    else if(File.Exists(box.Text))picker.InitialDirectory=Path.GetDirectoryName(box.Text);
+                    if(picker.ShowDialog(d)==true)box.Text=picker.FileName;
+                };
+                DockPanel.SetDock(exe,Dock.Right);row.Children.Add(exe);
+            }
             DockPanel.SetDock(button,Dock.Right);row.Children.Add(button);row.Children.Add(box);
             grid.Children.Add(row);
             return (box,caption,button);
@@ -126,8 +159,8 @@ public sealed partial class Dialogs
         var adjacent=Path.GetFullPath(Path.Combine(AppContext.BaseDirectory,"..","Game"));
         var initial=previous?.Game??(File.Exists(Path.Combine(adjacent,"levels.rpf"))?adjacent:"");
         var game=AddPath(initial);
-        string Guess(string s){try{return Installation.FindVodka(s);}catch{return "";}}
-        var host=AddPath(previous?.Vodka??Guess(initial));
+        string Guess(string s){try{return Installation.FindRunner(s);}catch{return "";}}
+        var host=AddPath(previous?.RunnerPath??Guess(initial),true);
         var status=new TextBlock{TextWrapping=TextWrapping.Wrap,Margin=new Thickness(0,12,0,0),LineHeight=18,MinHeight=38};
         grid.Children.Add(status);
         var updates=new DockPanel{Margin=new Thickness(0,12,0,2)};
@@ -151,7 +184,7 @@ public sealed partial class Dialogs
             hint.Text=Pick("Выбери Game или папку, в которой она лежит. Модели читаются с этого компьютера. Редактор не запускает игру и не изменяет её файлы.",
                 "Select Game or its parent folder. Vinyl Studio reads models locally. It never starts the game or changes the game files.");
             game.caption.Text=Pick("ПАПКА ИГРЫ","GAME FOLDER");
-            host.caption.Text=Pick("ПАПКА VODKA  ·  НЕОБЯЗАТЕЛЬНО","VODKA FOLDER  ·  OPTIONAL");
+            host.caption.Text=Pick("ЯДРО LARP  ·  ПАПКА ИЛИ EXE  ·  НЕОБЯЗАТЕЛЬНО","LARP RUNNER  ·  FOLDER OR EXE  ·  OPTIONAL");
             game.browse.Content=host.browse.Content=Pick("Обзор…","Browse…");
             automatic.Content=Pick("Проверять обновления при запуске","Check for updates at startup");
             check.Content=Pick("Проверить обновления","Check for updates");
@@ -159,10 +192,14 @@ public sealed partial class Dialogs
             cancel.Content=Pick("Отмена","Cancel");
             if(first&&problem.Length>0){Note(problem,true);return;}
             Note(string.IsNullOrWhiteSpace(host.input.Text)?
-                Pick("Без Vodka доступны примерка, сохранение проектов и экспорт PNG.","Leave Vodka blank to preview, save projects and export PNGs."):
-                Pick("Статус загрузчика появится справа сверху. Если потребуется, нажми «Установить» в редакторе.","Check the Vodka status in the top right of the editor. Choose Install there if needed."),false);
+                Pick("Для игры выбери папку Larp или Vodka либо EXE другого ядра с нативными модами Larp. Для работы с проектами и PNG поле можно оставить пустым.","For in-game use, choose a Larp or Vodka folder, or the EXE of a fork with native Larp mods. Leave blank for projects and PNG export."):
+                Pick("Выбери ядро с нативными модами Larp, например vodka.exe или larp.exe. После открытия редактора проверь индикатор Larp справа вверху.","Choose a native Larp mod runner such as vodka.exe or larp.exe. Check the Larp indicator in the top right after opening the editor."),false);
         }
-        game.input.TextChanged+=(_,_)=>{host.input.Text=Guess(game.input.Text);Refresh();};
+        var suggested=previous==null?Guess(initial):"";
+        game.input.TextChanged+=(_,_)=>{
+            if(host.input.Text==suggested)host.input.Text=suggested=Guess(game.input.Text);
+            Refresh();
+        };
         host.input.TextChanged+=(_,_)=>Refresh();
         languages.SelectionChanged+=(_,_)=>Refresh();
         ok.Click+=async (_,_)=>{

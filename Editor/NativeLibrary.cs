@@ -5,7 +5,7 @@ public sealed partial class Studio
 {
     FileStream Lock()
     {
-        if(!CanPublish)throw new IOException(T("Выбери основную папку Vodka в настройках.","Select the main Vodka folder in Settings."));
+        if(!CanPublish)throw new IOException(T("Выбери ядро Larp в настройках.","Select your Larp runner in Settings."));
         Integration.Ordinary(Path.Combine(Folder,"sets"));
         Directory.CreateDirectory(Folder);
         var file=Path.Combine(Folder,"editing.lock");
