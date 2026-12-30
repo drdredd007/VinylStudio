@@ -11,7 +11,8 @@ The output is `work/package/VinylStudio`. Omit `-SelfContained` for a smaller pa
 ## Reproducible inputs
 
 - `Scripts/prepare.py` fetches the pinned OpenRage revision from GitHub. It checks every required file against `Scripts/openrage.sha256`. Alternatively pass `-OpenRage <folder>` with a clean checkout of that revision.
-- The script stages the reader in `work/reader`, adds two read-only accessors, an in-memory PSO checksum helper and a compression cache. No changes are made to the supplied checkout. `Cargo.lock` pins the library graph.
+- The script stages the reader in `work/reader`, adds two read-only accessors, sparse vehicle pack verification, an in-memory PSO checksum helper and a compression cache. No changes are made to the supplied checkout. `Cargo.lock` pins the library graph.
+- The Windows texture export test uses `fsutil sparse setflag` on a temporary synthetic pack. Use a temporary directory on NTFS. The editor itself only reads the game pack. It accepts a sparse copy when its length matches its RDS5 index and its full BLAKE3 digest matches the supported reference in `Native/texture.rs`. Regular packs follow the usual reader checks.
 - The editor pins [Magick.NET-Q8-x64](https://www.nuget.org/packages/Magick.NET-Q8-x64/15.1.2) for local image import. Publish copies the native library and notices into the Windows package. No standalone ImageMagick installation is required.
 - After the first complete build, `-Offline` reuses verified OpenRage inputs and the Cargo and NuGet caches. The appropriate .NET runtime packs must also be available for the selected publish mode.
 - Rust tests and a QA-only editor build exercise the catalogue, project serialization and first-run path handling with temporary fixtures. Only the production editor is packaged. Neither CI nor the tests require a game or a launcher.

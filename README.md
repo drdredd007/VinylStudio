@@ -12,13 +12,13 @@ Vinyl Studio is an open-source 3D livery editor for Windows x64. Design on a veh
 
 **Upgrading from v1.3.0 or v1.3.1?** Save your project, then use **Settings → Check for updates → Update and restart**. Close the game and launcher. In the top-right **Larp** panel, choose **Update** to refresh the installed plugin. Updating the editor alone leaves the old ASI in place.
 
-1. Download [Vinyl Studio v1.3.2 for Windows x64](https://github.com/drdredd007/VinylStudio/releases/download/v1.3.2/VinylStudio-v1.3.2-windows-x64.zip). If you are upgrading from v1.2.1, [back up your work](#what-to-keep) before continuing.
+1. Download [Vinyl Studio v1.3.3 for Windows x64](https://github.com/drdredd007/VinylStudio/releases/download/v1.3.3/VinylStudio-v1.3.3-windows-x64.zip). If you are upgrading from v1.2.1, [back up your work](#what-to-keep) before continuing.
 2. Extract the entire archive to a writable folder outside the game. Run **VinylStudio.exe** and select your **Game** folder. For in-game use, select your Larp runner as well.
 3. Close the game and launcher. Open the **Larp** panel at the top right and choose **Install**. If the panel offers **Switch to ASI**, [back up your library](#backup-and-migration) first.
 4. Choose a car. Press **Ctrl+N**, give the project a name, add a stripe or text and press **Ctrl+S**. Try the [Comet Retro walkthrough](#make-a-comet-retro-livery) below.
 5. Choose **Add to game → Build mod**. After **Mod ready**, launch the game through your selected runner. Take that car to **Vice Auto Customs → Appearance → Customizable Liveries → Vinyl Studio**. Press **↑ / ↓** within the series to choose your design.
 
-The [v1.3.2 release notes](https://github.com/drdredd007/VinylStudio/releases/tag/v1.3.2) cover runner compatibility and licensing. The Windows ZIP includes the .NET Desktop Runtime and image codecs. Compare its SHA-256 with the [published checksum](https://github.com/drdredd007/VinylStudio/releases/download/v1.3.2/VinylStudio-v1.3.2-windows-x64.zip.sha256) before extracting it. [Previous versions](https://github.com/drdredd007/VinylStudio/releases) remain available for rollback with a matching library backup.
+The [v1.3.3 release notes](https://github.com/drdredd007/VinylStudio/releases/tag/v1.3.3) describe the export fix for sparse vehicle texture packs. The Windows ZIP includes the .NET Desktop Runtime and image codecs. Compare its SHA-256 with the [published checksum](https://github.com/drdredd007/VinylStudio/releases/download/v1.3.3/VinylStudio-v1.3.3-windows-x64.zip.sha256) before extracting it. [Previous versions](https://github.com/drdredd007/VinylStudio/releases) remain available for rollback with a matching library backup.
 
 ## Set up the editor
 
@@ -37,7 +37,7 @@ Click **Open editor**. Use the gear icon to reopen **Settings** and click **Appl
 
 ### Connect Larp
 
-Vinyl Studio v1.3.2 uses the native Larp mod loader. Vodka is one example. The editor accepts a Windows x64 runner without a specific version, build stamp or filename. The plugin needs the standard Larp game launch and file-reading behaviour, and a supported game data layout. A fork that only supports scripts or redirects ASIs to a different host may behave differently.
+Vinyl Studio v1.3.3 uses the native Larp mod loader. Vodka is one example. The editor accepts a Windows x64 runner without a specific version, build stamp or filename. The plugin needs the standard Larp game launch and file-reading behaviour, and a supported game data layout. A fork that only supports scripts or redirects ASIs to a different host may behave differently.
 
 1. Enable native mods in your runner and select the same game directory in both programs. `launcher-config.json` is optional. When present, the editor checks the configured game and runner paths, disabled mods and conflicting copies of the plugin.
 2. Close both the game and the launcher. In the top-right **Larp** panel, check the selected EXE and the destination `mods/VinylStudio.asi` beside it. Click **Install** for a fresh setup or **Update** to replace a managed copy. For **Switch to ASI**, follow [Backup and migration](#backup-and-migration).
@@ -173,7 +173,7 @@ Back up the **entire** `mods/VinylStudio` folder, the matching `mods/VinylStudio
 
 ### Move from an older integration
 
-1. Extract the v1.3.2 ZIP into a fresh folder. In **Settings**, choose the main Vodka folder. A legacy `CometCore` subfolder cannot host the new integration.
+1. Extract the v1.3.3 ZIP into a fresh folder. In **Settings**, choose the main Vodka folder. A legacy `CometCore` subfolder cannot host the new integration.
 2. If offered, choose **Switch to ASI** in the Larp panel. For a recognised VinylHost setup the editor backs up the launcher configuration and restores its executable path to `vodka.exe`. It disables the old set and keeps the source projects. The migration backups in `mods/VinylStudio` can include `launcher-config.before-native.json` and `legacy-active.txt`.
 3. Open **My mods → Migrate designs** when offered. Earlier replacement designs become separate cards. Review their titles after migration. Purchases tied to the old product IDs do not transfer.
 4. Restart the game through Vodka. Check each style in the workshop before discarding your backup.
@@ -193,6 +193,7 @@ Back up the **entire** `mods/VinylStudio` folder, the matching `mods/VinylStudio
 | **ASI connected**, but no new style | Confirm **Mod ready**, restart through the selected runner and check the exact car, shop and series. Try **↑ / ↓**. Check `mods/VinylStudio/native-session.log` after launch if present. |
 | The colour or lettering looks wrong | Check the layer’s projection, stacking order, opacity and **Readable on both sides**. Inspect the UV view for seams. Verify that the exact part variant is fitted in the shop. |
 | PNG or mod export is blocked | Resolve any preview-only finish under **Body parts**. A project containing only a solid spoiler can go straight to **Add to game**. Check the workshop title and library limits as well. |
+| “The pack is not wholly on disk” or “Could not verify … (SparseFile)” | Update to v1.3.3 or later and retry **Add to game**. If Windows marks the vehicle pack as sparse, Vinyl Studio checks its full contents against a known stock copy. If the file is short or the check fails, finish installing the game or verify the pack for your build. A different build can also fail this check. Do not pad the file or clear the sparse flag. |
 | A build fails | A failed build leaves the previous active set selected. Keep the error message, check the project and free space, and retry. The editor switches `mods/VinylStudio/native.txt` only after verifying the new set. |
 
 ### Limits and verification

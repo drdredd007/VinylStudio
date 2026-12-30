@@ -155,6 +155,22 @@ impl TexturePack {
     pub fn comet_rows(&self, index: usize) -> Option<&[Vec<u8>]> {
         self.replaced.0.get(&index).map(Vec::as_slice)
     }
+
+    // A verified sparse copy is safe for in-memory replacement. Never change
+    // the file on disk or weaken the reader's general completeness check.
+    pub fn comet_verify_sparse(&mut self, digest: blake3::Hash) -> std::io::Result<bool> {
+        if !self.sparse || !matches!(self.envelope, Envelope::Rows)
+            || self.file_rows().last().map(|r| r.offset) != Some(self.on_disk)
+        {
+            return Ok(false);
+        }
+        let mut hash = blake3::Hasher::new();
+        hash.update_reader(File::open(self.path())?)?;
+        if hash.count() == self.on_disk && hash.finalize() == digest {
+            self.sparse = false;
+        }
+        Ok(self.is_complete())
+    }
 }
 """
         write(dest, body)

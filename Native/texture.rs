@@ -206,6 +206,49 @@ fn row(head: &mut [u8], i: usize, off: u64, va: u64, kind: u8, pad: u16) {
 
 use super::{Work, vf};
 const IDS: [usize; 2] = [589, 3302];
+// BLAKE3 of the complete stock vehicle pack. Only the sparse fallback
+// uses this fingerprint. Ordinary installations retain the normal checks.
+const VEHICLE_PACK_HASH: &str = "4e6c4e46432e7f2aca63004cfaaed7615a7e23b7dbdc4c4226d31f8c3dcdc3f1";
+
+fn open_vehicle_pack(path: &Path, digest: blake3::Hash) -> Result<(TexturePack, Option<File>)> {
+    let pack = TexturePack::open(path)?;
+    if pack.is_complete() {
+        return Ok((pack, None));
+    }
+
+    let name = vf::TARGETS[2];
+    let actual = pack.size_on_disk();
+    if let Some(expected) = pack.rows.last().map(|r| r.offset)
+        && actual != expected
+    {
+        return Err(if crate::russian() {
+            format!("Неполный файл {name}. Размер {actual} байт, ожидается {expected}. Заверши установку или проверь файлы игры.")
+        } else {
+            format!("Incomplete file {name}. Found {actual} bytes, expected {expected}. Finish installing or verify the game files.")
+        }.into());
+    }
+
+    // Keep writers and replacement out from verification through the last
+    // read of the overlay source. Reopen the index under the same guard.
+    let mut options = File::options();
+    options.read(true);
+    #[cfg(windows)]
+    {
+        use std::os::windows::fs::OpenOptionsExt;
+        options.share_mode(1); // FILE_SHARE_READ
+    }
+    let guard = options.open(path)?;
+    let mut pack = TexturePack::open(path)?;
+    if pack.comet_verify_sparse(digest)? {
+        return Ok((pack, Some(guard)));
+    }
+    Err(if crate::russian() {
+        format!("Не удалось подтвердить содержимое {name} (SparseFile). Проверь файлы игры и версию пакета. Не снимай флаг SparseFile вручную.")
+    } else {
+        format!("Could not verify {name} (SparseFile). Check the game files and pack version. Do not clear the sparse flag manually.")
+    }.into())
+}
+
 fn u64at(buf: &[u8], p: usize) -> u64 {
     u64::from_le_bytes(buf[p..p + 8].try_into().unwrap())
 }
@@ -215,8 +258,8 @@ struct NewImage {
     parts: Vec<Vec<u8>>,
 }
 fn encode(dir: &Path, pack: &mut TexturePack, works: &[Work]) -> Result<Vec<NewImage>> {
-    if pack.entries[IDS[0]].key != 0x1c6a37eb32dec9e9
-        || pack.entries[IDS[1]].key != 0x9f940b3bdbd45d07
+    if pack.entries.get(IDS[0]).map(|e| e.key) != Some(0x1c6a37eb32dec9e9)
+        || pack.entries.get(IDS[1]).map(|e| e.key) != Some(0x9f940b3bdbd45d07)
     {
         return Err(crate::tr("Другая версия комплекта текстур", "Unsupported texture pack version").into());
     }
@@ -418,7 +461,7 @@ fn append(
 }
 pub fn publish(game: &Path, out: &Path, works: &[Work], comet: Option<&Path>) -> Result<()> {
     let path = game.join(vf::TARGETS[2]);
-    let mut pack = TexturePack::open(&path)?;
+    let (mut pack, _guard) = open_vehicle_pack(&path, blake3::Hash::from_hex(VEHICLE_PACK_HASH)?)?;
     let sam = comet.map(|p| vf::Layer::load(p, game, 2)).transpose()?;
     let images = encode(out, &mut pack, works)?;
     let (head, appendix) = append(&pack, &path, &images, sam.as_ref())?;
@@ -476,6 +519,84 @@ pub fn publish(game: &Path, out: &Path, works: &[Work], comet: Option<&Path>) ->
 mod tests {
     use super::*;
     use or_io::codec::texture::{GrcTextureFormat, decode_texture_data};
+
+    #[cfg(windows)]
+    #[test]
+    fn sparse_pack_requires_the_complete_content() -> Result<()> {
+        use std::{fs, io::Write, path::PathBuf, process::Command};
+
+        struct Fixture(PathBuf);
+        impl Drop for Fixture {
+            fn drop(&mut self) {
+                let _ = fs::remove_file(&self.0);
+            }
+        }
+
+        // A small synthetic RDS5 directory, one stored body and its end row.
+        let mut bytes = vec![0; 0x2100];
+        bytes[..4].copy_from_slice(b"RDS5");
+        put(&mut bytes, 4, 3);
+        put(&mut bytes, 8, 0x2000);
+        bytes[15] = 0x16;
+        row(&mut bytes, 0, 0x100, 0, 0, 0);
+        row(&mut bytes, 1, 0x1100, 0x1000, 0, 0);
+        row(&mut bytes, 2, 0x2100, 0x2000, 0, 0);
+        bytes[0x100..0x104].copy_from_slice(b"ETPF");
+        put(&mut bytes, 0x104, 0x27a);
+        bytes[0x1100..].fill(0xa5);
+        let digest = blake3::hash(&bytes);
+        let path = std::env::temp_dir().join(format!("vinyl-pack-{}.ttpf", std::process::id()));
+        let mut file = File::create_new(&path)?;
+        let _fixture = Fixture(path.clone());
+        file.write_all(&bytes)?;
+        drop(file);
+
+        // Regular packs do not depend on the sparse reference fingerprint.
+        assert!(
+            open_vehicle_pack(&path, blake3::hash(b"other"))?
+                .1
+                .is_none()
+        );
+        let fsutil = PathBuf::from(std::env::var("SystemRoot")?).join("System32/fsutil.exe");
+        assert!(
+            Command::new(fsutil)
+                .args(["sparse", "setflag"])
+                .arg(&path)
+                .status()?
+                .success()
+        );
+        assert!(!TexturePack::open(&path)?.is_complete());
+        {
+            let (pack, guard) = open_vehicle_pack(&path, digest)?;
+            assert!(pack.is_complete() && guard.is_some());
+            assert!(File::options().write(true).open(&path).is_err());
+        }
+        assert!(!TexturePack::open(&path)?.is_complete());
+        assert_eq!(fs::read(&path)?, bytes);
+
+        // Equal logical length and a valid directory cannot prove the body.
+        {
+            let mut file = File::options().write(true).open(&path)?;
+            file.seek(SeekFrom::Start(0x1100))?;
+            file.write_all(&[0; 0x1000])?;
+        }
+        assert!(
+            open_vehicle_pack(&path, digest)
+                .unwrap_err()
+                .to_string()
+                .contains("SparseFile")
+        );
+        let short = &bytes[..0x1100];
+        File::options()
+            .write(true)
+            .open(&path)?
+            .set_len(short.len() as u64)?;
+        let err = open_vehicle_pack(&path, blake3::hash(short))
+            .unwrap_err()
+            .to_string();
+        assert!(err.contains("4352") && err.contains("8448"));
+        Ok(())
+    }
 
     // Decode using an independent reader. Both orders exercise the mode-6
     // anchor bit, which flips the endpoints for an opaque first pixel.
