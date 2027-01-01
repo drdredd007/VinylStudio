@@ -57,6 +57,7 @@ public partial class MainWindow
     }
     async Task OpenParts()
     {
+        StopGlowSample();
         if(busy||partPreview==null)return;
         if(partPreview.Items==null){
             SetBusy(true,T("Детали кузова","Body parts"),store.Find(doc.Code).Title);
@@ -243,12 +244,14 @@ public partial class MainWindow
         if(samplingPart){StopSampling();return;}
         if(atlasView)SetView("3D");
         samplingPart=true;SamplePartColor.BorderBrush=Brush("#D3FA63");Stage.Focus();UpdateToolHints();
+        RefreshLighting();RequestDraw();
         Tell(T("Нажми на окрашенную область. Блики и тени не попадут в цвет.","Click a painted surface to pick its colour without lighting or reflections."));
     }
     void StopSampling()
     {
         if(!samplingPart)return;
         samplingPart=false;SamplePartColor.ClearValue(BorderBrushProperty);UpdateToolHints();
+        RefreshLighting();RequestDraw();
     }
     Surface? HitPart(Point point)
     {

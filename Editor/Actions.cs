@@ -114,7 +114,9 @@ public partial class MainWindow
           var ink=new Artwork(doc,vehicle,sprites);
           byte[] bytes=await Task.Run(()=>Atlas.Png(vehicle,ink,template));
           Design.Atomic(dlg.FileName,s=>s.Write(bytes));
-          Tell(!template&&partPreview?.UsesMaterial(doc)==true
+          Tell(!template&&doc.HasGlow
+              ?T("PNG содержит дневной рисунок. Свечение хранится в проекте и моде.","PNG saves the daylight artwork. The project and mod keep the glow.")
+              :!template&&partPreview?.UsesMaterial(doc)==true
               ?T("PNG кузова сохранён. Отдельная заливка детали хранится в проекте .vinyl.","Body PNG saved. The separate part colour is stored in the .vinyl project.")
               :T("PNG сохранён  ·  ","PNG saved  ·  ")+dlg.FileName);
        }catch(Exception ex){Error(ex);}finally{SetBusy(false);}
@@ -139,8 +141,8 @@ public partial class MainWindow
           SetBusy(true,T("Сборка мода","Building mod"),T("Переношу рисунок на кузов…","Applying artwork to the body…"));
           var art=new Artwork(doc,vehicle,sprites);
           bool materialOnly=partPreview?.MaterialOnly(doc)==true;
-          byte[] png=await Task.Run(()=>Atlas.Png(vehicle,art,materialOnly:materialOnly));
-          await store.Publish(doc,png,s=>BusyDetail.Text=s);
+          var (png,glow)=await Task.Run(()=>Atlas.ForMod(vehicle,art,materialOnly));
+          await store.Publish(doc,png,s=>BusyDetail.Text=s,glow);
           RefreshCards();
           Tell(LiveryPath+"   ·   "+title+"   ·   "+StyleKeys);
           Dialogs.Result(this,store,doc);
@@ -155,6 +157,7 @@ public partial class MainWindow
          bool clone=store.Current().Works.Any(x=>x.Id==doc.Id)||path!=null;
          var updated=doc.Copy();updated.Code=chosen.Code;updated.Mid="";
          updated.Parts.Clear();
+         updated.GlowMap=null;updated.UseGlowMap=null;
          if(clone)updated.Id=Design.NewId();
          await LoadDesign(updated,null,true);
          Tell(T("Кузов изменён. Проверь положение слоёв и размер надписей перед публикацией.","Vehicle changed. Check layer positions and text size before publishing."));
@@ -207,6 +210,8 @@ public partial class MainWindow
        if(busy)return;
        bool ctrl=Keyboard.Modifiers.HasFlag(ModifierKeys.Control),shift=Keyboard.Modifiers.HasFlag(ModifierKeys.Shift);
        bool typing=e.OriginalSource is TextBox || Keyboard.FocusedElement is TextBox;
+       if(samplingGlow&&e.Key==Key.Escape){StopGlowSample();e.Handled=true;return;}
+       if(Keyboard.FocusedElement is Slider&&(e.Key is Key.Left or Key.Right or Key.Up or Key.Down))return;
        if(!typing&&PartsVisible&&Keyboard.FocusedElement is not ComboBox { IsDropDownOpen:true }){
           if(e.Key==Key.Escape){
               if(samplingPart)StopSampling();else CloseParts();

@@ -14,7 +14,7 @@ public sealed class Scene
     static float Smooth(float a,float b,float n){
        float p=Saturate((n-a)/(b-a));return p*p*(3-2*p);
     }
-    static uint Color(Vector3 v)
+    internal static uint Color(Vector3 v)
     {
        var bright=Vector3.Max(v-new Vector3(.85f),Vector3.Zero);
        v-=bright*bright/(bright+new Vector3(.155f));
@@ -107,18 +107,37 @@ public sealed class Scene
        });
     }
     public BitmapSource Draw(Artwork art)=>Draw(art,null);
-    internal BitmapSource Draw(Artwork art,SelectionBuffer? coverage)
+    internal BitmapSource Draw(Artwork art,SelectionBuffer? coverage,Lighting mode=Lighting.Day)
     {
        var result=(uint[])fixedPixels.Clone();
+       if(mode==Lighting.GlowOnly)Array.Fill(result,0xff000000u);
+       if(mode==Lighting.Night){
+           for(int i=0;i<result.Length;i++)result[i]=GlowPreview.Darken(result[i]);
+       }
+       var light=mode!=Lighting.Day&&art.HasGlow?new Vector3[body.Length]:null;
        Parallel.For(0,(body.Length+2047)/2048,new ParallelOptions{MaxDegreeOfParallelism=8},band=>{
           for(int i=band*2048;i<Math.Min(body.Length,band*2048+2048);i++){
              ref readonly var b=ref body[i];
-             var p=art.Sample(b.Hit);
+             float energy=0;
+             var p=light==null?art.Sample(b.Hit):art.SampleLit(b.Hit,out energy);
              coverage?.Sample(painted[i],art,b.Hit);
              var rgb=art.Base*(1-p.W)+new Vector3(p.X,p.Y,p.Z);
-             result[painted[i]]=Color(rgb*b.Key+b.Add);
+             var colour=rgb*b.Key+b.Add;
+             if(mode!=Lighting.Day){
+                 colour=mode==Lighting.Night?colour*GlowPreview.Ambient:Vector3.Zero;
+                 if(light!=null){
+                     light[i]=GlowPreview.Emission(p,energy);
+                     colour+=Vector3.SquareRoot(light[i]);
+                 }
+             }
+             result[painted[i]]=Color(colour);
           }
        });
+       if(light!=null){
+          var bloom=new GlowPreview.Bloom(width,height);
+          for(int i=0;i<light.Length;i++)if(light[i]!=Vector3.Zero)bloom.Add(painted[i],light[i]);
+          bloom.Apply(result);
+       }
        var img=BitmapSource.Create(width,height,96,96,PixelFormats.Bgra32,null,result,width*4);
        img.Freeze();return img;
     }

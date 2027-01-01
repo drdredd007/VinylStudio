@@ -46,6 +46,9 @@ public sealed class Decal
     public double Height {get;set;}=22;
     public double Angle {get;set;}
     public double Opacity {get;set;}=100;
+    [JsonIgnore(Condition=JsonIgnoreCondition.WhenWritingNull)]
+    public GlowSettings? Glow {get;set;}
+    [JsonIgnore] public bool Glowing=>Glow is {Enabled:true};
     public string Color {get;set;}="#EBFF48";
     public string Text {get;set;}="73";
     public string Asset {get;set;}="";
@@ -59,7 +62,7 @@ public sealed class Decal
     public Decal Copy()=> (Decal)MemberwiseClone();
 }
 
-public sealed class Design
+public sealed partial class Design
 {
     public const int Limit=80;
     public const int DescriptionLimit=180;
@@ -109,7 +112,7 @@ public sealed class Design
     }
     public void Validate()
     {
-        if(Version is not (1 or 2)||!IsId(Id)||string.IsNullOrWhiteSpace(Name)||Name.Length>80||Code is not {Length:>0 and <=60}||Mid==null||Layers==null||Layers.Count>Limit)
+        if(Version is not (1 or 2 or 3)||!IsId(Id)||string.IsNullOrWhiteSpace(Name)||Name.Length>80||Code is not {Length:>0 and <=60}||Mid==null||Layers==null||Layers.Count>Limit)
             throw new InvalidDataException(T("Проект повреждён или создан другой версией редактора.","This project is damaged or was created with a different version of the editor."));
         Description??="";
         if(Description.Length>DescriptionLimit)
@@ -122,7 +125,9 @@ public sealed class Design
             || d.Angle is <-360 or >360|| d.Opacity is <0 or >100 || (d.Shape==Shape.Image?!IsId(d.Asset):d.Asset.Length>0))
              throw new InvalidDataException(T("Недопустимый слой в проекте.","Invalid project layer."));
            Parse(d.Color);
+           d.Glow?.Validate();
         }
+        if(UseGlowMap.HasValue!=(GlowMap!=null))throw GlowData.Invalid();
     }
     public static void Atomic(string path,Action<Stream> write)
     {
@@ -135,19 +140,23 @@ public sealed class Design
     public void Save(string path)=>Save(path,null);
     // The exported project carries the exact texture used at publish time.
     // A regular Save must not keep an atlas that predates the user's edits.
-    internal void Save(string path,byte[]? atlas)
+    internal void Save(string path,byte[]? atlas,byte[]? glow=null)
     {
         Validate();
         if(atlas!=null)CheckAtlas(atlas);
-        // Old editors ignore unknown JSON fields. Reject opening a part project
-        // there to prevent accidentally saving it without its surface choices.
+        if((glow!=null)!=(atlas!=null&&HasGlow))throw GlowData.Invalid();
+        if(glow!=null)GlowData.Check(glow);
+        // Keep plain designs readable by older editors. Versions 2 and 3
+        // prevent older editors silently dropping parts or lighting.
         var saved=Copy();
-        saved.Version=saved.Parts.Count==0?1:2;
+        saved.Version=saved.HasGlowSettings?3:saved.Parts.Count==0?1:2;
         var assets=saved.Assets;
         if(assets.Values.Sum(x=>(long)x.Length)>48L<<20) throw new InvalidDataException(T("Изображения проекта занимают больше 48 МБ.","Project images exceed 48 MB."));
         Atomic(path,stream=>{
             using var zip=new ZipArchive(stream,ZipArchiveMode.Create,true);
             using(var meta=zip.CreateEntry("design.json").Open())JsonSerializer.Serialize(meta,saved,Json);
+            if(saved.GlowMap!=null)GlowData.Write(zip,GlowData.Fixed,saved.GlowMap);
+            if(glow!=null)GlowData.Write(zip,GlowData.Baked,glow);
             foreach(var pair in assets){
               using var z=zip.CreateEntry("media/"+pair.Key,CompressionLevel.NoCompression).Open();
               z.Write(pair.Value);
@@ -197,7 +206,10 @@ public sealed class Design
             using var s=entry.Open();return ReadExactly(s,entry.Length,max);
         }
         var doc=JsonSerializer.Deserialize<Design>(Read("design.json",1<<20),Json)??throw new InvalidDataException(T("Пустой проект.","Empty project."));
+        if(doc.UseGlowMap.HasValue)doc.GlowMap=GlowData.Read(zip,GlowData.Fixed);
+        else if(zip.GetEntry(GlowData.Fixed)!=null)throw GlowData.Invalid();
         doc.Validate();
+        if(doc.Version<3&&doc.HasGlowSettings)throw GlowData.Invalid();
         foreach(var k in doc.Layers.Select(x=>x.Asset).Where(x=>x.Length>0).Distinct()){
            var b=Read("media/"+k,ImageBytes);Sprite.ValidateImage(b);doc.Assets.Add(k,b);
         }

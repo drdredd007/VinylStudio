@@ -145,19 +145,21 @@ public static class Atlas
        var rgb=Vector4.Clamp(v/v.W,Vector4.Zero,Vector4.One)*255+new Vector4(.5f);
        return ((uint)Math.Clamp((int)(v.W*255+.5f),0,255)<<24)|((uint)rgb.X<<16)|((uint)rgb.Y<<8)|(uint)rgb.Z;
    }
-   internal static int Pick(Vehicle car,Artwork art,Vector2 uv)
+   internal static int Pick(Vehicle car,Artwork art,Vector2 uv)=>
+       SurfaceAt(car,uv) is {} surf?art.Pick(surf):-1;
+   internal static Surface? SurfaceAt(Vehicle car,Vector2 uv)
    {
-       if(uv.X<0||uv.X>=1||uv.Y<0||uv.Y>=1)return -1;
+       if(uv.X<0||uv.X>=1||uv.Y<0||uv.Y>=1)return null;
        foreach(var f in car.Faces){
            if(f.Kind!=1)continue;
            var t=new Tri(car.Vertices[f.A].Uv*Dimension,car.Vertices[f.B].Uv*Dimension,car.Vertices[f.C].Uv*Dimension,Dimension,Dimension);
            if(t.Right>=t.Left&&t.Bottom>=t.Top&&t.Inside(uv.X*Dimension,uv.Y*Dimension,out var u,out var v))
-               return art.Pick(car.Interpolate(f,u,v));
+               return car.Interpolate(f,u,v);
        }
-       return -1;
+       return null;
    }
    public static uint[] Bake(Vehicle car,Artwork art,int n=Dimension,bool template=false)=>Bake(car,art,n,template,null);
-   internal static uint[] Bake(Vehicle car,Artwork art,int n,bool template,SelectionBuffer? coverage)
+   internal static uint[] Bake(Vehicle car,Artwork art,int n,bool template,SelectionBuffer? coverage,byte[]? glow=null)
    {
        var pixels=new uint[n*n];var used=new byte[n*n];
        const int ss=2;
@@ -174,6 +176,7 @@ public static class Atlas
        Parallel.For(0,bands,new ParallelOptions {MaxDegreeOfParallelism=Math.Min(Environment.ProcessorCount,8)},i=>{
           int start=(i*n+bands-1)/bands,end=((i+1)*n+bands-1)/bands;
           var acc=new Vector4[(end-start)*n];
+           var energy=glow==null?null:new float[acc.Length];
           foreach(var (f,t) in faces[i]){
              for(int y=Math.Max(t.Top,start);y<=Math.Min(t.Bottom,end-1);y++)for(int x=t.Left;x<=t.Right;x++){
                 int k=y*n+x;
@@ -184,11 +187,20 @@ public static class Atlas
                     used[k]|=(byte)bit;
                     var surf=car.Interpolate(f,u,v);
                     coverage?.Sample(k,art,surf);
-                    acc[k-start*n]+=template?new Vector4((surf.N+Vector3.One)*.39f+.1f*Vector3.One,1):art.Sample(surf);
+                    int at=k-start*n;
+                    if(energy!=null){
+                        // Merge an exact-resolution fixed mask once, after UV padding.
+                        acc[at]+=art.SampleLit(surf,out var light,n!=Dimension);
+                        energy[at]+=light;
+                    }else acc[at]+=template?new Vector4((surf.N+Vector3.One)*.39f+.1f*Vector3.One,1):art.Sample(surf);
                 }
              }
           }
-          for(int k=start*n;k<end*n;k++)if(used[k]!=0)pixels[k]=Pack(acc[k-start*n]/BitOperations.PopCount((uint)used[k]));
+          for(int k=start*n;k<end*n;k++)if(used[k]!=0){
+              var sum=acc[k-start*n];
+              pixels[k]=Pack(sum/BitOperations.PopCount((uint)used[k]));
+              if(glow!=null&&sum.W>0)glow[k]=GlowData.Level(energy![k-start*n]/sum.W);
+          }
        });
        if(template)return pixels;
        var frontier=new List<int>();
@@ -199,14 +211,29 @@ public static class Atlas
           foreach(var k in frontier){
             void Try(int j){
               if(j<0||j>=n*n||Math.Abs(k%n-j%n)>1||used[j]!=0)return;
-              pixels[j]=pixels[k];used[j]=1;next.Add(j);
+              pixels[j]=pixels[k];if(glow!=null)glow[j]=glow[k];used[j]=1;next.Add(j);
             }
             Try(k-1);Try(k+1);Try(k-n);Try(k+n);
           }
           frontier=next;
        }
        pixels[0]=pixels[n-1]=pixels[n*(n-1)]=pixels[n*n-1]=0;
+       if(glow!=null){
+           for(int i=0;i<pixels.Length;i++){
+                if(pixels[i]>>24<8)glow[i]=0;
+               else if(n==Dimension&&art.FixedGlow!=null)glow[i]=Math.Max(glow[i],art.FixedGlow[i]);
+           }
+       }
        return pixels;
+   }
+   internal static (byte[] Png,byte[]? Glow) ForMod(Vehicle car,Artwork art,bool materialOnly=false)
+   {
+       if(!art.HasGlow)return (Png(car,art,materialOnly:materialOnly),null);
+       var mask=new byte[GlowData.Size];
+       var px=Bake(car,art,Dimension,false,null,mask);
+       if(!mask.AsSpan().ContainsAnyExcept((byte)0))
+           throw new InvalidOperationException(T("Свечение не попало на видимый рисунок. Проверь слой и допуск цвета или выключи свечение.","Glow missed the visible artwork. Check the layer and colour tolerance or turn glow off."));
+       return (Encode(Dimension,Dimension,px),mask);
    }
    public static byte[] Png(Vehicle car,Artwork art,bool template=false,bool materialOnly=false){
        var px=Bake(car,art,Dimension,template);

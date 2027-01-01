@@ -33,6 +33,7 @@ public partial class MainWindow:Window
        RefreshUpdateNotice();
        Header.SizeChanged+=(_,_)=>BrandLabel.Visibility=Header.ActualWidth<1240?Visibility.Collapsed:Visibility.Visible;
        CreateTools();
+       CreateLighting();
        RefreshIntegration();
        Activated+=(_,_)=>{if(!busy){RefreshIntegration();if(vehicle!=null)RefreshCards();}};
        Style=(Style)FindResource(typeof(Window));
@@ -125,7 +126,7 @@ public partial class MainWindow:Window
           case 3:if(Constrain.IsChecked==true)d.Width=Math.Clamp(d.Width*v/d.Height,.1,500);d.Height=v;break;
           case 4:d.Angle=v;break;case 5:d.Opacity=v;break;
         }
-        SyncFields();if(index==5){RefreshLayers();UpdateToolHints();}
+        SyncFields();if(index==5){RefreshLayers();RefreshGlow();UpdateToolHints();}
         RequestDraw();
     }
     public async Task Start(string? project)
@@ -173,6 +174,8 @@ public partial class MainWindow:Window
     }
     void RefreshProperties()
     {
+        StopGlowSample();
+        RefreshGlow();
         bool guard=syncing;syncing=true;
         var d=Current;LayerActions.IsEnabled=d!=null;
         UpdateToolHints();

@@ -165,9 +165,10 @@ fn styles(body: &mut [u8], s: &Schema, works: &[&Work], preset: &Preset) -> Res<
     let mut pool = Pool::read(body)?;
     let types = [0xfe88b23d, 0x825d57ab, 0x825d57ab, 0x825d57ab, 0x21, 0x4a];
     let mut leaves = vec![(types[0], 24), (types[1], 20), (types[4], 4), (types[5], 4)];
-    let mut head = preset.head.clone();
     let mut present = [false; 6];
+    let mut needed = [false; 2];
     for &w in works {
+        needed[w.glow.is_some() as usize] = true;
         let c = w.card.as_ref().ok_or(BAD)?;
         let pos = *s.style.get(&key(w, "style")?).ok_or(BAD)?;
         if s.body != Some(hex(&w.car["body"])?) || s.style.contains_key(&c.style) {
@@ -188,20 +189,57 @@ fn styles(body: &mut [u8], s: &Schema, works: &[&Work], preset: &Preset) -> Res<
         types
             .iter()
             .enumerate()
-            .any(|(i, t)| *tag == *t && present[i])
+            .any(|(i, t)| *tag == *t && (present[i] || (i == 5 && needed[1])))
     });
     pool.share(&leaves, HashMap::new())?;
-    for (i, &tag) in types.iter().enumerate() {
-        let at = 56 + i * 16;
-        if present[i] {
-            desc(&mut head, at, 32, pool.append(tag, &preset.tables[i])?);
-        } else {
-            head[at..at + 16].fill(0);
+    // Keep stock records and non-emissive siblings untouched. At most two
+    // sets of descriptors per car, sharing all identical material arrays.
+    let mut variants = [None, None];
+    let mut shared = [None; 6];
+    for (variant, required) in needed.into_iter().enumerate() {
+        if !required {
+            continue;
         }
+        let lit = variant == 1;
+        let mut head = preset.head.clone();
+        let mut tables = preset.tables.clone();
+        if lit {
+            // Material 16 is the daytime ink. Entries 17..21 inherit it
+            // and differ only in emissive intensity.
+            for (j, gain) in crate::texture::glow::GAIN.into_iter().enumerate().skip(1) {
+                let slot = 16 + j;
+                tables[1].copy_within(320..340, slot * 20);
+                put(&mut tables[5], slot * 4, (gain * 157.88472).to_bits());
+            }
+            put(&mut head, 156, 0x003f_0000);
+            put(&mut head, 160, 0x003f_0000);
+            put(&mut head, 188, 0x003e_0000);
+        }
+        for (i, &tag) in types.iter().enumerate() {
+            let at = 56 + i * 16;
+            if !present[i] && !(lit && i == 5) {
+                head[at..at + 16].fill(0);
+                tables[i].clear();
+                continue;
+            }
+            let address = if lit && matches!(i, 1 | 5) {
+                pool.append(tag, &tables[i])?
+            } else if let Some(address) = shared[i] {
+                address
+            } else {
+                let address = pool.append(tag, &tables[i])?;
+                shared[i] = Some(address);
+                address
+            };
+            desc(&mut head, at, 32, address);
+        }
+        variants[variant] = Some(Preset { head, tables });
     }
+    let variant = |w: &Work| variants[w.glow.is_some() as usize].as_ref().unwrap();
     let mut added = vec![];
     for &w in works {
         let c = w.card.as_ref().ok_or(BAD)?;
+        let mut head = variant(w).head.clone();
         put(&mut head, 8, c.style);
         wide(&mut head, 24, w.keys[0]);
         wide(&mut head, 32, w.keys[1]);
@@ -217,15 +255,16 @@ fn styles(body: &mut [u8], s: &Schema, works: &[&Work], preset: &Preset) -> Res<
     for &w in works {
         let c = w.card.as_ref().ok_or(BAD)?;
         let q = *new.style.get(&c.style).ok_or(BAD)?;
+        let expected = variant(w);
         if !new.style.contains_key(&key(w, "style")?)
             || u64at(body, q + 24) != w.keys[0]
             || u64at(body, q + 32) != w.keys[1]
-            || body[q + 152..q + 164] != preset.head[152..164]
+            || body[q + 152..q + 208] != expected.head[152..208]
         {
             return Err("Invalid style reference".into());
         }
         for (i, size) in SIZES.iter().enumerate() {
-            if present[i] && body[new.span(body, q + 56 + i * 16, *size)?] != preset.tables[i] {
+            if body[new.span(body, q + 56 + i * 16, *size)?] != expected.tables[i] {
                 return Err("Invalid colour map".into());
             }
         }

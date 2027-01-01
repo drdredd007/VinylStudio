@@ -69,6 +69,8 @@ public partial class MainWindow
     }
     void ChooseTool(EditTool next)
     {
+        StopGlowSample();
+        if(next!=EditTool.Pointer&&lighting==Lighting.GlowOnly)SetLighting(Lighting.Night);
         if(next!=EditTool.Pointer&&PartsVisible)CloseParts();
         if(drag!=null)Stage.ReleaseMouseCapture();
         if(tools[next].IsChecked!=true){tools[next].IsChecked=true;return;}
@@ -86,11 +88,16 @@ public partial class MainWindow
             Key.Q=>EditTool.Pointer,Key.W=>EditTool.Move,Key.R=>EditTool.Rotate,Key.T=>EditTool.Scale,_=>null
         };
         if(!next.HasValue)return false;
-        if(tool!=next.Value)ChooseTool(next.Value);
+        if(tool!=next.Value||samplingGlow)ChooseTool(next.Value);
         return true;
     }
     void UpdateToolHints()
     {
+        if(samplingGlow){
+            StageHints.Text=T("ЛКМ · взять цвет со слоя     Esc · отмена","Left · sample layer colour     Esc · cancel");
+            if(drag==null)Stage.Cursor=Cursors.Cross;
+            return;
+        }
         if(samplingPart){
             StageHints.Text=T("ЛКМ · взять цвет с кузова     Esc · отмена","Left · sample body colour     Esc · cancel");
             if(drag==null)Stage.Cursor=Cursors.Cross;

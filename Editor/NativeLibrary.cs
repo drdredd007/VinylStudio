@@ -41,13 +41,15 @@ public sealed partial class Studio
         var old=Current();
         if(old.Works.Count!=0)await Commit(old,progress);
     }
-    public async Task Publish(Design d,byte[] png,Action<string> progress)
+    public async Task Publish(Design d,byte[] png,Action<string> progress,byte[]? glow=null)
     {
         d.Validate();
+        if(d.HasGlow!=(glow!=null))throw GlowData.Invalid();
+        if(glow!=null)GlowData.Check(glow);
         var copy=d.Copy();
         Choose(copy);
         using var guard=Lock();
-        await Commit(Current(),progress,copy,png);
+        await Commit(Current(),progress,copy,png,glow:glow);
     }
     public async Task Remove(string id,Action<string> progress)
     {
@@ -69,7 +71,7 @@ public sealed partial class Studio
         if(title.Length>64)title=title[..(char.IsHighSurrogate(title[63])?63:64)].TrimEnd();
         return title.Length==0?"Vinyl Studio "+id[..8]:title;
     }
-    void Prepare(Library old,Library next,Design? edited,byte[]? png,CardRegistry registry)
+    void Prepare(Library old,Library next,Design? edited,byte[]? png,byte[]? glow,CardRegistry registry)
     {
         string dir=Set(next.Generation);
         Directory.CreateDirectory(Path.Combine(dir,"projects"));
@@ -80,10 +82,12 @@ public sealed partial class Studio
             bool legacy=!update&&(old.NativeVersion!=1||old.LegacySource||source.Mid!=Slot.Separate||source.Primary);
             Design design;
             byte[] baked;
+            byte[]? mask=null;
             string project=Project(dir,source.Id);
             if(update){
                 design=edited!;
                 baked=png!;
+                mask=glow;
             }else{
                 var oldDir=Set(old.Generation);
                 var original=Project(oldDir,source.Id);
@@ -98,6 +102,7 @@ public sealed partial class Studio
                 design=ReadProject(original,source);
                 if(!legacy&&design.Primary)throw BadLibrary();
                 baked=Design.ReadAtlas(original,legacy?ImagePath(oldDir,source.Id):null);
+                if(design.HasGlow)mask=GlowData.ReadBaked(original);
             }
             Choose(design);
             var title=CardName(design.Name,design.Id,legacy);
@@ -106,16 +111,17 @@ public sealed partial class Studio
             var parts=design.Parts.Where(p=>p.Finish!=PartFinish.Stock).ToList();
             next.Works[i]=new Item{
                 Id=design.Id,Name=title,Description=design.Description,
-                Parts=parts.Count==0?null:parts,
+                Parts=parts.Count==0?null:parts,Glow=mask!=null,
                 Code=car.Code,Car=car.Title,Mid=Slot.Separate,Primary=false,Label="Vinyl Studio",
                 Token=registry.Reserve(car.Code,design.Id)
             };
-            if(update||legacy)design.Save(project,baked);
+            if(update||legacy)design.Save(project,baked,mask);
             File.WriteAllBytes(ImagePath(dir,source.Id),baked);
+            if(mask!=null)File.WriteAllBytes(GlowPath(dir,source.Id),mask);
         }
         File.WriteAllBytes(Path.Combine(dir,"manifest.json"),JsonSerializer.SerializeToUtf8Bytes(next,Design.Json));
     }
-    async Task Commit(Library old,Action<string> progress,Design? edited=null,byte[]? png=null,string? remove=null)
+    async Task Commit(Library old,Action<string> progress,Design? edited=null,byte[]? png=null,string? remove=null,byte[]? glow=null)
     {
         var discard=Selection(Pointer(true));
         var works=old.Works.Where(w=>w.Id!=remove).ToList();
@@ -135,18 +141,18 @@ public sealed partial class Studio
         Directory.CreateDirectory(dir);
         try{
             try{
-                await Task.Run(()=>Prepare(old,next,edited,png,registry));
+                await Task.Run(()=>Prepare(old,next,edited,png,glow,registry));
                 await Invoke(["publish",game,dir],progress);
             }finally{
-                // VinylBridge consumes loose PNGs only during this call.
-                // Keep the baked image exclusively in each .vinyl afterwards.
+                // Only the project keeps the baked atlas and optional mask.
                 var images=Path.Combine(dir,"images");
                 if(Directory.Exists(images)){
                     Integration.Ordinary(images);
                     foreach(var item in next.Works){
-                        var file=ImagePath(dir,item.Id);
-                        Integration.Ordinary(file);
-                        File.Delete(file);
+                        foreach(var file in new[]{ImagePath(dir,item.Id),GlowPath(dir,item.Id)}){
+                            Integration.Ordinary(file);
+                            File.Delete(file);
+                        }
                     }
                     Directory.Delete(images);
                 }

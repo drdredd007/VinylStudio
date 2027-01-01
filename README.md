@@ -6,19 +6,19 @@ Vinyl Studio is an open-source 3D livery editor for Windows x64. Design on a veh
 
 **No specific version of Vodka is required.** Vinyl Studio works with Larp-based compatibility layers that support [native Larp ASI mods](#connect-larp). You can also design, save projects and export PNGs without installing a compatibility layer.
 
-[Import artwork](#import-artwork) · [Find your livery in the game](#find-your-design-in-the-workshop) · [Keyboard and mouse](#controls) · [Update the editor](#update-the-editor) · [Troubleshooting](#troubleshooting)
+[Import artwork](#import-artwork) · [Layer glow](#add-glow-to-a-design) · [Find your livery in the game](#find-your-design-in-the-workshop) · [Keyboard and mouse](#controls) · [Update the editor](#update-the-editor) · [Troubleshooting](#troubleshooting)
 
 ## Quick start
 
-**Upgrading from v1.3.0 or v1.3.1?** Save your project, then use **Settings → Check for updates → Update and restart**. Close the game and launcher. In the top-right **Larp** panel, choose **Update** to refresh the installed plugin. Updating the editor alone leaves the old ASI in place.
+**Upgrading from v1.3.x?** Save your project, then use **Settings → Check for updates → Update and restart**. If the top-right **Larp** panel offers **Update**, close the game and launcher, then use that button before your next mod export. Updating the editor alone leaves the old ASI in place.
 
-1. Download [Vinyl Studio v1.3.3 for Windows x64](https://github.com/drdredd007/VinylStudio/releases/download/v1.3.3/VinylStudio-v1.3.3-windows-x64.zip). If you are upgrading from v1.2.1, [back up your work](#what-to-keep) before continuing.
+1. Download [Vinyl Studio v1.4.0 for Windows x64](https://github.com/drdredd007/VinylStudio/releases/download/v1.4.0/VinylStudio-v1.4.0-windows-x64.zip). If you are upgrading from v1.2.1, [back up your work](#what-to-keep) before continuing.
 2. Extract the entire archive to a writable folder outside the game. Run **VinylStudio.exe** and select your **Game** folder. For in-game use, select your Larp runner as well.
 3. Close the game and launcher. Open the **Larp** panel at the top right and choose **Install**. If the panel offers **Switch to ASI**, [back up your library](#backup-and-migration) first.
 4. Choose a car. Press **Ctrl+N**, give the project a name, add a stripe or text and press **Ctrl+S**. Try the [Comet Retro walkthrough](#make-a-comet-retro-livery) below.
 5. Choose **Add to game → Build mod**. After **Mod ready**, launch the game through your selected runner. Take that car to **Vice Auto Customs → Appearance → Customizable Liveries → Vinyl Studio**. Press **↑ / ↓** within the series to choose your design.
 
-The [v1.3.3 release notes](https://github.com/drdredd007/VinylStudio/releases/tag/v1.3.3) describe the export fix for sparse vehicle texture packs. The Windows ZIP includes the .NET Desktop Runtime and image codecs. Compare its SHA-256 with the [published checksum](https://github.com/drdredd007/VinylStudio/releases/download/v1.3.3/VinylStudio-v1.3.3-windows-x64.zip.sha256) before extracting it. [Previous versions](https://github.com/drdredd007/VinylStudio/releases) remain available for rollback with a matching library backup.
+The [v1.4.0 release notes](https://github.com/drdredd007/VinylStudio/releases/tag/v1.4.0) cover layer lighting. See [Add glow to a design](#add-glow-to-a-design) to try it. The Windows ZIP includes the .NET Desktop Runtime and image codecs. Compare its SHA-256 with the [published checksum](https://github.com/drdredd007/VinylStudio/releases/download/v1.4.0/VinylStudio-v1.4.0-windows-x64.zip.sha256) before extracting it. [Previous versions](https://github.com/drdredd007/VinylStudio/releases) remain available for rollback with a matching library backup.
 
 ## Set up the editor
 
@@ -37,7 +37,7 @@ Click **Open editor**. Use the gear icon to reopen **Settings** and click **Appl
 
 ### Connect Larp
 
-Vinyl Studio v1.3.3 uses the native Larp mod loader. Vodka is one example. The editor accepts a Windows x64 runner without a specific version, build stamp or filename. The plugin needs the standard Larp game launch and file-reading behaviour, and a supported game data layout. A fork that only supports scripts or redirects ASIs to a different host may behave differently.
+Vinyl Studio v1.4.0 uses the native Larp mod loader. Vodka is one example. The editor accepts a Windows x64 runner without a specific version, build stamp or filename. The plugin needs the standard Larp game launch and file-reading behaviour, and a supported game data layout. A fork that only supports scripts or redirects ASIs to a different host may behave differently.
 
 1. Enable native mods in your runner and select the same game directory in both programs. `launcher-config.json` is optional. When present, the editor checks the configured game and runner paths, disabled mods and conflicting copies of the plugin.
 2. Close both the game and the launcher. In the top-right **Larp** panel, check the selected EXE and the destination `mods/VinylStudio.asi` beside it. Click **Install** for a fresh setup or **Update** to replace a managed copy. For **Switch to ASI**, follow [Backup and migration](#backup-and-migration).
@@ -67,6 +67,18 @@ Make **Harbour 27** from a blank project. You only need the built-in tools. The 
 
 ![Harbour 27 in the 3D editor with the four layers and the hood stripe settings](Docs/harbour.png)
 
+## Add glow to a design
+
+Try a small neon accent first. Add a bright stripe, select it in **Layers**, then turn on **Layer glow** in the right panel. The editor switches from **Day** to **Night**. Start at **Brightness 2 / 5** for a subtle highlight or **3 / 5** for a stronger line. A green dot marks layers with glow enabled.
+
+- **Day** shows the ordinary paint. **Night** previews it in low light. **Glow only** isolates the luminous shapes against black. These buttons also work in **UV** view. Switching views never changes the build.
+- For an image with several colours, choose **Sample layer colour** and click a visible area of the selected image on the car or UV map. The picker temporarily shows daylight and reads the image colour before shadows and reflections. Press **Esc** to cancel.
+- Increase **Range** to include similar tones. A value of 0% matches the sampled colour, and 100% covers the whole image. Choose **All colours** to remove the filter. To light two independent regions at different strengths, put them on separate layers.
+- Text, shapes and stripes use their own colour. Opaque paint on top hides light underneath. Hidden layers and empty areas of the body do not emit. For a fine outline, draw a thin line in the design and enable glow on that line. A black or very dark line gives little light.
+- If a project has an **Embedded glow mask**, the checkbox above the layer properties switches it on or off. This mask stays on the vehicle UV coordinates when a layer moves. Where both sources overlap, the brighter setting wins.
+
+Save the **.vinyl** and use **Add to game** or **Update mod** to include the lighting. The mod stores the daytime artwork and material settings together. The game controls exposure and bloom, so intensity and very fine edges can differ from the preview. Switch to **Glow only** to check coverage before building. If the editor reports that no glow reached the body, check the selected colour, range, projection, layer order and visibility.
+
 ## Paint a fitted part
 
 To keep both designs in the workshop, first [build the original mod](#find-your-design-in-the-workshop). Click **Save copy**, choose a new file name and set **Project name** to **Harbour 27 GT**. Editing the original project would update its existing card.
@@ -91,7 +103,7 @@ See [all 99 solid-colour spoilers and the UV-mapped splitter](Docs/BodyParts.md)
 | --- | --- |
 | **Save** · Ctrl+S | Writes an editable `.vinyl` with layers, embedded images, the preview paint and selected parts. The workshop stays as it was. |
 | **Save copy** · Ctrl+Shift+S | Creates an independent project with a new ID and switches to that copy. Give it a distinct file name and check the new project title. Building it creates a separate card. |
-| **PNG** · Ctrl+E | Exports a transparent 2048 × 2048 body atlas. It omits the preview paint, selection marks and separate spoiler colour. With only a solid spoiler there is no body PNG to write. |
+| **PNG** · Ctrl+E | Exports the daytime 2048 × 2048 body atlas with transparency and no glow mask. It omits the preview paint, selection marks and separate spoiler colour. With only a solid spoiler there is no body PNG to write. |
 | **Add to game → Build mod** | Builds a local set with the new design and your existing library. It includes a copy of each project and the shared data the plugin loads next time. |
 | **Update mod** | Rebuilds the existing card for the same project and vehicle. Use **My mods → Edit** to reopen the published copy even if you moved the original file. |
 
@@ -173,7 +185,7 @@ Back up the **entire** `mods/VinylStudio` folder, the matching `mods/VinylStudio
 
 ### Move from an older integration
 
-1. Extract the v1.3.3 ZIP into a fresh folder. In **Settings**, choose the main Vodka folder. A legacy `CometCore` subfolder cannot host the new integration.
+1. Extract the v1.4.0 ZIP into a fresh folder. In **Settings**, choose the main Vodka folder. A legacy `CometCore` subfolder cannot host the new integration.
 2. If offered, choose **Switch to ASI** in the Larp panel. For a recognised VinylHost setup the editor backs up the launcher configuration and restores its executable path to `vodka.exe`. It disables the old set and keeps the source projects. The migration backups in `mods/VinylStudio` can include `launcher-config.before-native.json` and `legacy-active.txt`.
 3. Open **My mods → Migrate designs** when offered. Earlier replacement designs become separate cards. Review their titles after migration. Purchases tied to the old product IDs do not transfer.
 4. Restart the game through Vodka. Check each style in the workshop before discarding your backup.
@@ -199,7 +211,7 @@ Back up the **entire** `mods/VinylStudio` folder, the matching `mods/VinylStudio
 ### Limits and verification
 
 - The catalogue covers 147 vehicles on the supported resource layout. The library allows 16 active designs and 46 reserved IDs. A project and vehicle pair keeps its ID after removal. Independent libraries sharing the same saves can reuse IDs. Some vehicles run out of space sooner.
-- A project supports 80 layers and up to 48 MiB of embedded images. Each image can be up to 20 MiB, 26 megapixels and 8192 pixels on either axis. Projects with selected parts use format v2. Projects without parts keep v1.
+- A project supports 80 layers and up to 48 MiB of embedded images. Each image can be up to 20 MiB, 26 megapixels and 8192 pixels on either axis. Projects with glow settings use format v3 and require Vinyl Studio 1.4.0 or later. Other projects keep v2 with fitted parts or v1 without them. Restore a compatible library backup before downgrading.
 - The editor’s `Cache/shop-v2` holds up to 96 MiB of compressed table data. It can be cleared with the editor closed. Leave the published library intact.
 
 Offline checks cover local model data, export and catalogue links. Wheels, glass and lighting in the preview are approximate. The optional [read-only catalogue viewer](https://github.com/drdredd007/VinylStudio/blob/main/Scripts/Diagnostics/README.md) lists designs on disk. For Vodka, with a save loaded anywhere, press **F5 in the viewer** to check registration in the running game. Appearance, displayed price, purchase, repainting and persistence after reloading still require in-game checks. Vinyl Studio does not edit saves or grant purchases.

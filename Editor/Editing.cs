@@ -80,7 +80,7 @@ public partial class MainWindow
     void VisibleClick(object sender,RoutedEventArgs e)
     {
        if(sender is not Button {DataContext:Decal d})return;
-       Remember();d.Visible=!d.Visible;RefreshLayers();UpdateToolHints();RequestDraw();
+       Remember();d.Visible=!d.Visible;RefreshLayers();RefreshGlow();UpdateToolHints();RequestDraw();
     }
     void MoveLayer(int delta)
     {
@@ -234,7 +234,8 @@ public partial class MainWindow
               scale=Math.Min(scale,1950/Math.Max(Stage.ActualWidth,Stage.ActualHeight));
               int w=(int)Math.Max(2,Math.Round(Stage.ActualWidth*scale)),h=(int)Math.Max(2,Math.Round(Stage.ActualHeight*scale));
               var mesh=vehicle;var view=camera;var mode=tool;var layer=Current;
-              var art=new Artwork(doc,mesh,sprites,mode==EditTool.Pointer?-1:selected);
+              var lighting=PreviewLighting;
+              var art=new Artwork(doc,mesh,sprites,mode==EditTool.Pointer||samplingGlow||lighting==Lighting.GlowOnly?-1:selected);
               bool atlas=atlasView;
               var plane=layer?.Plane??Plane.Sides;double angle=layer?.Angle??0;
               var before=scene;
@@ -242,11 +243,15 @@ public partial class MainWindow
               var frame=await Task.Run(()=>{
                   if(atlas){
                      var alpha=art.HasSelection?new SelectionBuffer(size,size,plane==Plane.Sides):null;
-                     var px=Atlas.Bake(mesh,art,size,false,alpha);
-                     var template=Atlas.Bake(mesh,art,size,true);
-                     for(int i=0;i<px.Length;i++){
-                        if((px[i]>>24)>0)continue;
-                        px[i]=template[i]==0?0u:0x705D7285u;
+                     var light=lighting==Lighting.Day?null:new byte[size*size];
+                     var px=Atlas.Bake(mesh,art,size,false,alpha,light);
+                     if(light!=null)GlowPreview.AtlasView(px,light,lighting);
+                     if(lighting!=Lighting.GlowOnly){
+                         var template=Atlas.Bake(mesh,art,size,true);
+                         for(int i=0;i<px.Length;i++){
+                            if((px[i]>>24)>0)continue;
+                            px[i]=template[i]==0?0u:lighting==Lighting.Night?0x50162535u:0x705D7285u;
+                         }
                      }
                      var result=BitmapSource.Create(size,size,96,96,PixelFormats.Bgra32,null,px,size*4);
                      result.Freeze();
@@ -257,10 +262,10 @@ public partial class MainWindow
                   if(before==null||before.View!=view||before.Width!=w||before.Height!=h)
                       before=new Scene(mesh,w,h,view,(float)(ToolInset*scale));
                   var coverage=art.HasSelection?new SelectionBuffer(w,h,plane==Plane.Sides):null;
-                  var bitmap=before.Draw(art,coverage);
+                  var bitmap=before.Draw(art,coverage,lighting);
                   return (image:bitmap,masks:coverage?.Build(Vector2.UnitX,p=>before.Direction(plane,angle,before.Anchor(p)).axis)??Array.Empty<LayerMask>());
               });
-              if(mesh==vehicle&&atlas==atlasView&&mode==tool&&ReferenceEquals(layer,Current)&&
+              if(mesh==vehicle&&atlas==atlasView&&mode==tool&&lighting==PreviewLighting&&ReferenceEquals(layer,Current)&&
                  (current==renderTicket||preview||drag!=null)){
                  scene=before;framedLayer=layer;
                  CarImage.Stretch=atlas?Stretch.Uniform:Stretch.Fill;CarImage.Source=frame.image;
@@ -278,6 +283,7 @@ public partial class MainWindow
        if(atlasView&&e.ChangedButton!=MouseButton.Left)return;
        Stage.Focus();previous=e.GetPosition(Stage);e.Handled=true;
        if(e.ChangedButton==MouseButton.Left){
+           if(samplingGlow){SampleGlowAt(previous);return;}
            if(samplingPart){SampleAt(previous);return;}
            if(PartsVisible&&!atlasView){SelectPartAt(previous);return;}
            if(tool==EditTool.Pointer){PickLayer(previous);return;}

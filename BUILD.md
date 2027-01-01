@@ -60,6 +60,21 @@ dotnet work/qa-editor/VinylStudio.dll --offline 'D:\Example' 'work/parts-test' p
 
 For an upgrade check use the parts-upgrade mode with an isolated copy of the active set and its native.txt, native.previous.txt and card-ids.json in the output directory's Library subfolder. Put a new material project with an embedded atlas next to Library as PartDemo.vinyl. Use a disposable copy because this test writes and rolls back a generation. It compares all prior project bytes and reserved IDs.
 
+## Offline glow checks
+
+The regular build checks colour selection, layer compositing, project compatibility and decoded BC7 blocks with synthetic inputs. Set `VINYL_CHECK_GLOW=1` for emissive cards in the catalogue test above.
+
+For the optional editor test, put the matching VinylBridge.exe next to the QA editor. Use a fresh output directory and pass the parent of the Game folder. The test captures all three preview modes, exercises the eyedropper on the car and UV map, and verifies that the daytime atlas is unchanged.
+
+```powershell
+$sample = New-Item -ItemType Directory -Path ('work/glow-' + [guid]::NewGuid().ToString('N'))
+dotnet work/qa-editor/VinylStudio.dll --offline 'D:\Example' $sample.FullName glow-build
+```
+
+Use `glow` to skip mod generation. The `glow-build` test also generates a mod in the test directory, rebuilds and rolls back. An optional `reference.vinyl` and `reference.glow` pair in the test directory exercises an embedded UV mask. This internal fixture contains 2048 × 2048 one-byte material indices in row order, from 0 to 5. For this fixture in `glow-build`, put a copy of the corresponding active library and its card reservations under `Library`. Keep the test directory separate from the installed library.
+
+For a lossless reference check, start with a mask decoded from an existing control texture, with zero at all unpainted texels. Set `VINYL_GLOW_REFERENCE` to the test directory containing the resulting `day.png` and `baked.glow`. Run `cargo test --release --locked reencode_reference -- --ignored` to check the selected material at full resolution, plus paint coverage and the diffuse texture at every mip level.
+
 ## Mixed vehicle export test
 
 After building, use the QA editor with a fresh output directory and the **parent** of your local Game folder. The test uses an isolated library, leaves the existing mods and saves alone, and does not launch the game or its runner. It bakes 16 different atlases across 15 cars and motorcycles, migrates 15 designs while adding one, reopens each project, and checks that a seventeenth design cannot replace the active set. The test includes English and Russian names.

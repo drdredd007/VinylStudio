@@ -267,6 +267,7 @@ public partial class MainWindow
        if(mode=="models"){await ModelChecks(root,Log);dirty=false;Log("PASS");return;}
        if(mode=="tools"){await ToolChecks(root,Log);dirty=false;Log("PASS");return;}
        if(mode=="images"){await ImageLayerChecks(root,Log);dirty=false;Log("PASS");return;}
+       if(mode is "glow" or "glow-build"){await GlowEditorChecks(root,Log,mode=="glow-build");dirty=false;Log("PASS");return;}
        var mesh=vehicle!;
        var ink=new Artwork(doc,mesh,sprites);
        var fresh=await Task.Run(()=>Atlas.Png(mesh,ink));

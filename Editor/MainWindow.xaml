@@ -119,7 +119,14 @@
         <Grid Opacity="{Binding Dim}">
          <Grid.ColumnDefinitions><ColumnDefinition Width="Auto"/><ColumnDefinition Width="*"/><ColumnDefinition Width="Auto"/></Grid.ColumnDefinitions>
          <Border Background="#171A1D" Width="34" Height="34" CornerRadius="5">
+          <Grid>
            <TextBlock Text="{Binding Icon}" Foreground="{Binding Color}" FontSize="19" FontWeight="Bold" HorizontalAlignment="Center"/>
+           <Ellipse Width="9" Height="9" Fill="{StaticResource Acid}" Stroke="#171A1D" StrokeThickness="1.5" HorizontalAlignment="Right" VerticalAlignment="Top" ToolTip="{local:Loc Glow}">
+             <Ellipse.Style><Style TargetType="Ellipse"><Setter Property="Visibility" Value="Collapsed"/>
+               <Style.Triggers><DataTrigger Binding="{Binding Glowing}" Value="True"><Setter Property="Visibility" Value="Visible"/></DataTrigger></Style.Triggers>
+             </Style></Ellipse.Style>
+           </Ellipse>
+          </Grid>
          </Border>
          <StackPanel Grid.Column="1" Margin="10,0,2,0" VerticalAlignment="Center">
            <TextBlock Text="{Binding Caption}" FontSize="13" FontWeight="SemiBold"/>
@@ -140,7 +147,7 @@
      </Border>
     </Grid>
    </Border>
-   <Grid Grid.Column="1" ClipToBounds="True">
+   <Grid Grid.Column="1" ClipToBounds="True" x:Name="ViewportPanel">
     <Grid.Background>
      <RadialGradientBrush Center=".53,.48" GradientOrigin=".53,.48" RadiusX=".78" RadiusY=".74">
        <GradientStop Color="#41494E" Offset="0"/><GradientStop Color="#272D32" Offset=".55"/><GradientStop Color="#151A1E" Offset="1"/>
@@ -149,13 +156,20 @@
     <Grid.RowDefinitions><RowDefinition Height="Auto"/><RowDefinition Height="*"/><RowDefinition Height="Auto"/></Grid.RowDefinitions>
     <DockPanel Margin="15,15,15,0">
       <Button Style="{StaticResource Glyph}" Content="&#xE946;" DockPanel.Dock="Right" ToolTip="{local:Loc Help}" Click="HelpClick"/>
-      <Border Background="#BD15191C" CornerRadius="8" Padding="3" HorizontalAlignment="Left">
-        <StackPanel Orientation="Horizontal" x:Name="Views"/>
-      </Border>
+      <WrapPanel>
+       <Border Background="#BD15191C" CornerRadius="8" Padding="3" Margin="0,0,9,3">
+         <StackPanel Orientation="Horizontal" x:Name="Views"/>
+       </Border>
+       <Border Background="#BD15191C" CornerRadius="8" Padding="3" Margin="0,0,0,3" ToolTip="{local:Loc LightingHint}">
+         <StackPanel Orientation="Horizontal" x:Name="LightingBar"/>
+       </Border>
+      </WrapPanel>
     </DockPanel>
     <Grid Grid.Row="1" x:Name="Stage" Focusable="True" FocusVisualStyle="{x:Null}" Background="Transparent" SizeChanged="StageResize" ClipToBounds="True"
       MouseDown="StageDown" MouseUp="StageUp" MouseMove="StageMove" MouseWheel="StageZoom" LostMouseCapture="StageLost">
        <Image x:Name="CarImage" Stretch="Fill" RenderOptions.BitmapScalingMode="HighQuality" IsHitTestVisible="False"/>
+       <TextBlock x:Name="EmptyGlow" Visibility="Collapsed" Text="{local:Loc NoGlow}" Foreground="{StaticResource Muted}" Margin="58,0,16,0"
+                  TextAlignment="Center" TextWrapping="Wrap" HorizontalAlignment="Center" VerticalAlignment="Center" IsHitTestVisible="False"/>
        <local:SelectionOverlay x:Name="Highlight" IsHitTestVisible="False"/>
        <StackPanel x:Name="ZoomOverlay" Orientation="Horizontal" HorizontalAlignment="Center" VerticalAlignment="Bottom" Margin="0,0,0,10">
          <Border Background="#BF161B1E" Padding="5,2" CornerRadius="7">
@@ -245,6 +259,7 @@
      </ScrollViewer>
      <ScrollViewer x:Name="LayerPanel" VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled">
       <StackPanel Margin="1,0,3,0">
+       <CheckBox x:Name="FixedGlowToggle" Visibility="Collapsed" Content="{local:Loc FixedGlow}" ToolTip="{local:Loc FixedGlowHint}" Click="ToggleFixedGlow" Margin="0,0,0,12"/>
        <TextBlock Text="{local:Loc Properties}" Style="{StaticResource Cap}" Margin="1,0,0,9"/>
        <TextBlock x:Name="NoSelection" Text="{local:Loc SelectLayer}" Style="{StaticResource Note}" Margin="0,10,0,14"/>
        <StackPanel x:Name="Props">
@@ -264,6 +279,43 @@
            <CheckBox x:Name="Readable" Content="{local:Loc Readable}" Click="ToggleProperties"/>
         </WrapPanel>
         <Button x:Name="FitAtlas" Click="FitAtlasClick" Content="{local:Loc FitAtlas}" Margin="0,6,0,0"/>
+        <Border x:Name="GlowPanel" Background="#161A1D" CornerRadius="7" Padding="10,8" Margin="0,10,0,0" BorderBrush="#343B41" BorderThickness="1">
+         <StackPanel>
+          <DockPanel>
+           <TextBlock DockPanel.Dock="Right" x:Name="GlowStrength" FontSize="12" FontFamily="Consolas" Foreground="{StaticResource Acid}"/>
+           <CheckBox x:Name="GlowToggle" Click="ToggleGlow" Content="{local:Loc Glow}" ToolTip="{local:Loc GlowHint}"/>
+          </DockPanel>
+          <StackPanel x:Name="GlowControls" Visibility="Collapsed">
+           <DockPanel Margin="0,4,0,0" Height="28">
+            <TextBlock Width="68" Text="{local:Loc Brightness}" FontSize="12"/>
+            <Slider Style="{StaticResource LayerSlider}" x:Name="GlowLevel" Minimum="1" Maximum="5" Value="3"
+                    IsSnapToTickEnabled="True" TickFrequency="1" SmallChange="1" LargeChange="1" IsMoveToPointEnabled="True"
+                    AutomationProperties.Name="{local:Loc Brightness}" ValueChanged="ChangeGlow"/>
+           </DockPanel>
+           <StackPanel x:Name="GlowFilter">
+            <DockPanel Margin="0,4,0,0">
+             <Button Style="{StaticResource Ghost}" x:Name="ClearGlowColour" DockPanel.Dock="Right" Content="{local:Loc AllColours}" Click="ClearGlowFilter"
+                     Padding="6,3" Margin="6,0,0,0" FontSize="12" Foreground="{StaticResource Acid}" Visibility="Collapsed"/>
+             <Button x:Name="GlowPicker" Click="StartGlowSample" Padding="6,4" FontSize="12" HorizontalContentAlignment="Center"
+                     ToolTip="{local:Loc PickGlowHint}" AutomationProperties.Name="{local:Loc PickGlow}">
+              <StackPanel Orientation="Horizontal">
+               <Path Stroke="{StaticResource Acid}" StrokeThickness="1.45" StrokeLineJoin="Round" Margin="1,0,7,0" VerticalAlignment="Center"
+                     Data="M2,15 L3,11 9,5 12,8 6,14 Z M7,3 L14,10 M10,5 L13,2 Q16,-1 17,3 L13,7"/>
+               <Border x:Name="GlowChip" Width="14" Height="14" CornerRadius="3" Margin="0,0,6,0" Visibility="Collapsed"/>
+               <TextBlock x:Name="GlowPickerLabel" Text="{local:Loc PickGlow}"/>
+              </StackPanel>
+             </Button>
+            </DockPanel>
+            <DockPanel Margin="0,4,0,0" x:Name="GlowRangeRow" Height="27" Visibility="Collapsed">
+             <TextBlock Width="60" Text="{local:Loc Tolerance}" FontSize="12"/>
+             <TextBlock DockPanel.Dock="Right" x:Name="GlowRangeText" Width="34" FontSize="12" TextAlignment="Right" FontFamily="Consolas"/>
+             <Slider Style="{StaticResource LayerSlider}" x:Name="GlowRange" Minimum="0" Maximum="100" IsSnapToTickEnabled="True" TickFrequency="1"
+                     IsMoveToPointEnabled="True" SmallChange="1" LargeChange="5" AutomationProperties.Name="{local:Loc Tolerance}" ValueChanged="ChangeGlow"/>
+            </DockPanel>
+           </StackPanel>
+          </StackPanel>
+         </StackPanel>
+        </Border>
         <Separator/>
         <DockPanel Margin="1,0,0,4">
            <Button DockPanel.Dock="Right" Click="CenterClick" Style="{StaticResource Ghost}" Padding="5,0" MinHeight="23" FontSize="12" Foreground="{StaticResource Acid}">

@@ -32,6 +32,7 @@ struct Work<'a> {
     primary: bool,
     coatings: Vec<body_parts::Coating>,
     card: Option<card::Card>,
+    glow: Option<Vec<u8>>,
 }
 fn guid(id: &str) -> bool {
     id.len() == 32 && id.bytes().all(|c| c.is_ascii_hexdigit())
@@ -124,6 +125,14 @@ fn publish(game: &Path, dir: &Path, cars: &[Value]) -> Res<()> {
         let mut hasher = blake3::Hasher::new();
         hasher.update(id.as_bytes());
         hasher.update(&image);
+        let glow = texture::glow::read(dir, id, &item["glow"])?;
+        if let Some(mask) = &glow {
+            hasher.update(b"/VinylStudio/glow/v1/");
+            hasher.update(mask);
+            for gain in texture::glow::GAIN {
+                hasher.update(&gain.to_le_bytes());
+            }
+        }
         let k = u64::from_le_bytes(hasher.finalize().as_bytes()[..8].try_into()?)
             & 0x0000fffffffffffc
             | 0xfff6000000000001;
@@ -134,6 +143,7 @@ fn publish(game: &Path, dir: &Path, cars: &[Value]) -> Res<()> {
             slot,
             primary,
             card,
+            glow,
             keys: [k, k + 2],
         })
     }

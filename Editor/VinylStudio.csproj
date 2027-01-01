@@ -13,7 +13,7 @@
     <Description>Windows x64 livery editor for Larp-based compatibility layers with native ASI mods</Description>
     <PackageLicenseExpression>MIT</PackageLicenseExpression>
     <!-- A tagged build sets Version from its release tag in Scripts/build.ps1. -->
-    <Version>1.3.3</Version>
+    <Version>1.4.0</Version>
     <DebugType>none</DebugType>
     <Deterministic>true</Deterministic>
     <NuGetAudit>false</NuGetAudit>

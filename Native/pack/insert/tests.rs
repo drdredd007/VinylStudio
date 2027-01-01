@@ -24,6 +24,7 @@ fn example(car: &Value, n: usize) -> Res<Work<'_>> {
         keys: [key, key + 2],
         primary: false,
         card: Some(card),
+        glow: None,
     })
 }
 
@@ -128,12 +129,19 @@ fn catalogue_roundtrip() -> Res<()> {
     let mut errors = vec![];
     let cap = std::env::var_os("VINYL_CHECK_CAPACITY").is_some();
     let size = std::env::var_os("VINYL_CHECK_SIZE").is_some();
+    let glow = std::env::var_os("VINYL_CHECK_GLOW").is_some();
     let mut extended = 0;
     for (number, car) in catalogue.iter().enumerate() {
         if number % 20 == 0 {
             eprintln!("Verifying vehicle tables {number} / {}", catalogue.len());
         }
-        let works = (0..16).map(|n| example(car, n)).collect::<Res<Vec<_>>>()?;
+        let mut works = (0..16).map(|n| example(car, n)).collect::<Res<Vec<_>>>()?;
+        if glow {
+            // Only style tables are built here. Exercise lit and ordinary siblings.
+            for work in works.iter_mut().step_by(2) {
+                work.glow = Some(vec![]);
+            }
+        }
         let mut both = vec![];
         for field in ["specEntry", "stylesEntry"] {
             let entry = car[field].as_u64().unwrap() as u32;

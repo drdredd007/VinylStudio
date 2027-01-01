@@ -8,6 +8,7 @@ internal static class Smoke
     internal static void Run(string root)
     {
         ImageChecks.Smoke(root).GetAwaiter().GetResult();
+        GlowChecks.Smoke(root);
         UpdateChecks.Smoke(root).GetAwaiter().GetResult();
         var choice=new PartPaint("spoiler_02","spoiler",PartFinish.Solid,"#1A473B");
         var tuned=Design.Sample();tuned.Parts.Add(choice);

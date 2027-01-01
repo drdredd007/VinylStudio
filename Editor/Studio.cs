@@ -93,6 +93,8 @@ public sealed partial class Studio
         public bool Primary {get;set;}
         public int? Token {get;set;}
         public string Label {get;set;}="";
+        [JsonIgnore(Condition=JsonIgnoreCondition.WhenWritingDefault)]
+        public bool Glow {get;set;}
         [JsonIgnore(Condition=JsonIgnoreCondition.WhenWritingNull)]
         public List<PartPaint>? Parts {get;set;}
         public string Car {get;set;}="";
@@ -194,11 +196,12 @@ public sealed partial class Studio
     }
     static string Project(string dir,string key)=>Path.Combine(dir,"projects",key+".vinyl");
     static string ImagePath(string dir,string key)=>Path.Combine(dir,"images",key+".png");
+    static string GlowPath(string dir,string key)=>Path.Combine(dir,"images",key+".glow");
     static Design ReadProject(string file,Item item)
     {
         Integration.Ordinary(file);
         var d=Design.Load(file);
-        if(d.Id!=item.Id||d.Code!=item.Code||d.Mid!=item.Mid||
+        if(d.Id!=item.Id||d.Code!=item.Code||d.Mid!=item.Mid||d.HasGlow!=item.Glow||
            !d.Parts.Where(p=>p.Finish!=PartFinish.Stock).SequenceEqual(item.Parts??[]))
             throw new InvalidDataException(T("Проект не соответствует описанию.","The project does not match its description."));
         return d;

@@ -6,6 +6,7 @@ use std::{
 };
 type Result<T> = std::result::Result<T, Box<dyn std::error::Error>>;
 type Pixel = [u8; 4];
+pub(crate) mod glow;
 fn chan(v: u16, k: u16) -> u8 {
     ((v as u32 * 255 + k as u32 / 2) / k as u32) as u8
 }
@@ -76,8 +77,8 @@ fn bc1(px: &[Pixel; 16], out: &mut Vec<u8>) {
 }
 // BC7 mode 6. 4-bit selectors measure coverage along the stock full-colour control vector.
 // Endpoints are stored component-major with one shared low bit per endpoint.
-fn bc7(px: &[Pixel; 16], out: &mut Vec<u8>) {
-    const W: [i32; 16] = [0, 4, 9, 13, 17, 21, 26, 30, 34, 38, 43, 47, 51, 55, 60, 64];
+const W: [i32; 16] = [0, 4, 9, 13, 17, 21, 26, 30, 34, 38, 43, 47, 51, 55, 60, 64];
+fn selectors(px: &[Pixel; 16]) -> [u8; 16] {
     let mut ix = [0u8; 16];
     for (i, c) in px.iter().enumerate() {
         let target = c[3] as i32 * 64;
@@ -85,10 +86,15 @@ fn bc7(px: &[Pixel; 16], out: &mut Vec<u8>) {
             .min_by_key(|&j| (W[j] * 255 - target).abs())
             .unwrap() as u8
     }
+    ix
+}
+fn bc7(px: &[Pixel; 16], out: &mut Vec<u8>) {
     // On material 16, R=128 is the body, R=255 is the artwork. Values below
     // 128 bring in the shop's colour swatch. G stays neutral and B must stay
     // on the same material for translucent art and across filtered edges.
-    let mut endpoints = [[128u8, 128, 8, 254], [255, 129, 9, 255]];
+    mode6([[128, 128, 8, 254], [255, 129, 9, 255]], selectors(px), out)
+}
+fn mode6(mut endpoints: [Pixel; 2], mut ix: [u8; 16], out: &mut Vec<u8>) {
     if ix[0] > 7 {
         endpoints.swap(0, 1);
         ix.iter_mut().for_each(|i| *i = 15 - *i)
@@ -161,24 +167,29 @@ fn shrink(src: &[Pixel], w: usize) -> Vec<Pixel> {
     }
     dst
 }
-fn mips(mut px: Vec<Pixel>, mut w: usize, count: usize) -> [Vec<Vec<u8>>; 2] {
+fn mips(mut px: Vec<Pixel>, mut w: usize, count: usize, glow: Option<&[u8]>) -> [Vec<Vec<u8>>; 2] {
     let mut m = [Vec::new(), Vec::new()];
+    let mut light = glow.map(std::borrow::Cow::Borrowed);
     for _ in 0..count {
         bleed(&mut px, w);
         let mut color = Vec::new();
         let mut coverage = Vec::new();
         for y in (0..w).step_by(4) {
             for x in (0..w).step_by(4) {
-                let block: [Pixel; 16] = std::array::from_fn(|i| {
-                    px[(y + i / 4).min(w - 1) * w + (x + i % 4).min(w - 1)]
-                });
+                let at = |i: usize| (y + i / 4).min(w - 1) * w + (x + i % 4).min(w - 1);
+                let block: [Pixel; 16] = std::array::from_fn(|i| px[at(i)]);
                 bc1(&block, &mut color);
-                bc7(&block, &mut coverage)
+                if let Some(mask) = light.as_deref() {
+                    glow::block(&block, std::array::from_fn(|i| mask[at(i)]), &mut coverage);
+                } else {
+                    bc7(&block, &mut coverage);
+                }
             }
         }
         m[0].push(coverage);
         m[1].push(color);
         if w > 1 {
+            light = light.map(|mask| std::borrow::Cow::Owned(glow::lower(&mask, &px, w)));
             px = shrink(&px, w);
             w /= 2
         }
@@ -285,7 +296,7 @@ fn encode(dir: &Path, pack: &mut TexturePack, works: &[Work]) -> Result<Vec<NewI
         if item.coatings.is_empty() && !px.iter().any(|c| c[3] > 8) {
             return Err(crate::tr("Рисунок не попал на кузов", "Artwork missed the body").into());
         }
-        let chain = mips(px, 2048, *levels.iter().max().unwrap());
+        let chain = mips(px, 2048, *levels.iter().max().unwrap(), item.glow.as_deref());
         for (j, id) in IDS.into_iter().enumerate() {
             pack.replace_levels(id, &chain[j][..levels[j]])?;
             let parts = pack

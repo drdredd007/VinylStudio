@@ -82,12 +82,16 @@ public sealed class Artwork
     readonly Ink? selected;
     readonly Vector4?[] finishes;
     internal bool HasSelection=>selected!=null;
+    internal readonly byte[]? FixedGlow;
+    internal bool HasGlow {get;}
     readonly Vector3 origin,invSize;
     public Vector3 Base { get; }
     public static Vector3 Rgb(string value){var c=Design.Parse(value);return new Vector3(c.R,c.G,c.B)/255f;}
     public Artwork(Design doc,Vehicle mesh,SpriteCache cache,int selection=-1)
     {
         origin=mesh.Min;invSize=Vector3.One/mesh.Size;Base=Rgb(doc.Base);
+        FixedGlow=doc.UseGlowMap==true?doc.GlowMap:null;
+        HasGlow=doc.HasGlow;
         finishes=new Vector4?[doc.Parts.Count+1];
         for(int i=0;i<doc.Parts.Count;i++){
             var part=doc.Parts[i];
@@ -137,6 +141,36 @@ public sealed class Artwork
         }
         return acc;
     }
+    // Both the eyedropper and the mask use unlit source colours. A matching
+    // texel on a lower layer contributes only through the ink above it.
+    internal Vector3? SelectedColour(in Surface surf)
+    {
+        if(selected==null||finishes[surf.Part]!=null)return null;
+        var p=(surf.P-origin)*invSize;
+        float remaining=1;
+        for(int i=layers.Length-1;i>=0&&remaining>.001f;i--){
+            var px=layers[i].Sample(p,surf.N,surf.Uv);
+            if(layers[i]==selected)return px.W*remaining>.005f?new Vector3(px.X,px.Y,px.Z)/px.W:null;
+            remaining*=1-px.W;
+        }
+        return null;
+    }
+    internal Vector4 SampleLit(in Surface surf,out float light,bool includeFixed=true)
+    {
+        light=0;
+        if(finishes[surf.Part] is {} finish)return finish;
+        var p=(surf.P-origin)*invSize;
+        Vector4 acc=Vector4.Zero;
+        for(int i=layers.Length-1;i>=0&&acc.W<.99999f;i--){
+            var px=layers[i].Sample(p,surf.N,surf.Uv);
+            if(px.W==0)continue;
+            float remaining=1-acc.W;
+            light+=remaining*px.W*layers[i].Light(px);
+            acc+=px*remaining;
+        }
+        if(includeFixed&&FixedGlow!=null&&acc.W>0)light=Math.Max(light,acc.W*GlowData.At(FixedGlow,surf.Uv));
+        return acc;
+    }
     sealed class Ink
     {
         readonly Shape kind;
@@ -145,6 +179,8 @@ public sealed class Artwork
         readonly float x,y,asp,w,h,cos,sin,alpha;
         readonly bool flip,readable;
         readonly Vector4 rgb;
+        readonly float gain,tolerance;
+        readonly Vector3? filter;
         public readonly int Index;
         public Ink(Decal d,float aspect,Sprite? s,int index)
         {
@@ -155,6 +191,22 @@ public sealed class Artwork
            flip=d.Flip;readable=d.Readable;
            alpha=(float)d.Opacity/100;rgb=new(Rgb(d.Color),1);
            sprite=s;
+           if(d.Glow is {Enabled:true} glow){
+               gain=GlowData.Gain[glow.Level];
+               if(glow.Colour!=null){
+                   filter=Rgb(glow.Colour);
+                   tolerance=glow.Tolerance*.01f;
+               }
+           }
+        }
+        public float Light(Vector4 ink)
+        {
+            if(filter is not {} colour)return gain;
+            var diff=Vector3.Abs(new Vector3(ink.X,ink.Y,ink.Z)/ink.W-colour);
+            float distance=Math.Max(diff.X,Math.Max(diff.Y,diff.Z));
+            // Tolerance is the largest permitted RGB channel difference.
+            // Half a byte allows the picked colour to match its own sample.
+            return distance<=tolerance+.5f/255?gain:0;
         }
         public Vector4 Sample(Vector3 p,Vector3 n,Vector2 uv)
         {
