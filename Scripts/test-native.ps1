@@ -12,7 +12,12 @@ foreach ($dir in @($work, $tests)) {
     }
 }
 New-Item -ItemType Directory -Path $scratch | Out-Null
+$originalGame = $env:LARP_GAME_DIR
+$originalOff = $env:LARP_NO_MODS
+$originalRpf = $env:LARP_MODS_RPF
 try {
+    $env:LARP_GAME_DIR = $null
+    $env:LARP_NO_MODS = $null
     $exe = Join-Path $scratch 'vodka.exe'
     $marker = Join-Path $scratch 'fixture\game_scarlett_master.exe'
     New-Item -ItemType Directory -Path "$scratch\mods" | Out-Null
@@ -27,6 +32,42 @@ try {
         foreach ($name in 'larp.exe','Custom Runner.exe') {
             Copy-Item -LiteralPath $exe -Destination (Join-Path $scratch $name)
         }
+        # A separate DLL with real synchronous file calls, loaded by VinylCheck.
+        # Exercise both paths reported by Tequila during ASI loading.
+        $native = New-Item -ItemType Directory -Path "$scratch\native"
+        $title = Join-Path $native.FullName 'tequila.exe'
+        $visible = Join-Path $scratch 'tequila.exe'
+        Copy-Item -LiteralPath $exe -Destination $title
+        Copy-Item -LiteralPath $exe -Destination $visible
+        Copy-Item -LiteralPath "$release\examples\storage_probe.dll" -Destination "$scratch\native\tequila_native.dll"
+        $game = Join-Path $scratch 'fixture'
+        $collision = Join-Path $scratch 'mods\rpf\packs.rpf'
+        New-Item -ItemType Directory -Path (Split-Path -Parent $collision) | Out-Null
+        foreach ($mode in 'native', 'root-alias', 'missing-storage', 'missing-root', 'unrelated-root', 'mods-off','replacement','replacement-off') {
+            $env:LARP_GAME_DIR = $game
+            $env:LARP_NO_MODS = $null
+            $env:LARP_MODS_RPF = $null
+            $test = $title
+            $options = @('--storage-test', $game)
+            switch ($mode) {
+                'root-alias' { $test = $visible }
+                'missing-storage' { $options += '--no-storage' }
+                'missing-root' { $env:LARP_GAME_DIR = $null }
+                'unrelated-root' { $env:LARP_GAME_DIR = $scratch }
+                'mods-off' { $env:LARP_NO_MODS = '1' }
+                'replacement' { [IO.File]::WriteAllText($collision, 'fixture only') }
+                'replacement-off' { $env:LARP_MODS_RPF = '0' }
+            }
+            if ($mode -notin 'native','root-alias','replacement-off') { $options += '--expect-stock' }
+            Write-Host "Testing split host ($mode)"
+            $result = & $test @options
+            $result
+            if ($LASTEXITCODE -or $result -notcontains 'PASS') { throw "Split host test failed ($mode)" }
+        }
+        Remove-Item -LiteralPath $collision
+        $env:LARP_GAME_DIR = $null
+        $env:LARP_MODS_RPF = $null
+        $env:LARP_NO_MODS = $null
         foreach ($mode in @('enabled', 'wrong-title', 'damaged-paint', 'disabled')) {
             $options = @('run', $marker, '--execute')
             if ($mode -eq 'wrong-title') {
@@ -52,11 +93,21 @@ try {
                     throw "Native plugin smoke test failed ($name, $mode)"
                 }
             }
+            if ($mode -in 'damaged-paint','disabled') {
+                $env:LARP_GAME_DIR = $game
+                $result = & $title --storage-test $game --expect-stock
+                $env:LARP_GAME_DIR = $null
+                if ($LASTEXITCODE -or $result -notcontains 'PASS') { throw "Split host test failed ($mode)" }
+                Write-Host "Split host ($mode) stayed on stock files"
+            }
         }
     } finally {
         Pop-Location
     }
 } finally {
+    $env:LARP_GAME_DIR = $originalGame
+    $env:LARP_NO_MODS = $originalOff
+    $env:LARP_MODS_RPF = $originalRpf
     $resolved = (Resolve-Path -LiteralPath $scratch).ProviderPath
     if ($resolved -ne $scratch -or !($resolved.StartsWith("$tests\native-")) -or
         ((Get-Item -LiteralPath $resolved -Force).Attributes -band [IO.FileAttributes]::ReparsePoint) -or

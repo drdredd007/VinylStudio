@@ -1,6 +1,7 @@
 //! Larp's native loader does not export a file-provider interface. Title reads use
 //! dynamically resolved Win32 functions. DirectStorage uses Rust's direct
-//! imports. Adapt just those data slots in the importing EXE for this run.
+//! imports. Tequila Native splits those two paths between the title and
+//! tequila_native.dll. Adapt only their file API data slots for this run.
 //! No changes to executable code, system libraries, other mods or disk files.
 
 use crate::{library, reads};
@@ -29,7 +30,7 @@ pub fn module_path(module: HMODULE) -> Option<PathBuf> {
     (0 < len && len < buf.len()).then(|| PathBuf::from(OsString::from_wide(&buf[..len])))
 }
 
-type Bindings = [(usize, usize); 10];
+type Bindings = Vec<(usize, usize)>;
 static FILE_APIS: OnceLock<Bindings> = OnceLock::new();
 
 fn bind(module: HMODULE, name: &CStr, callback: *const ()) -> (usize, usize) {
@@ -87,33 +88,9 @@ fn supported(base: usize, size: usize) -> Option<(*mut AtomicUsize, usize)> {
     None
 }
 
-unsafe fn install(module: HMODULE) -> Option<()> {
-    let exe = module_path(null_mut())?;
-    let home = exe.parent()?;
-    let plugin = module_path(module)?;
-    let mods = plugin.parent()?;
-    // Use the native mod location across differently named Larp forks.
-    // Avoid activating a copy loaded by a secondary host from a temporary path.
-    let native_dir = home.join("mods");
-    let beside = mods
-        .as_os_str()
-        .eq_ignore_ascii_case(native_dir.as_os_str());
-    let configured = || {
-        std::env::var_os("LARP_MODS_DIR").is_some_and(|p| {
-            mods.as_os_str()
-                .eq_ignore_ascii_case(home.join(p).as_os_str())
-        })
-    };
-    if home
-        .file_name()
-        .is_some_and(|p| p.eq_ignore_ascii_case("CometCore"))
-        || !plugin.file_name()?.eq_ignore_ascii_case("VinylStudio.asi")
-        || (!beside && !configured())
-    {
-        return None;
-    }
-    let folder = mods.join("VinylStudio");
-    let host = unsafe { GetModuleHandleW(null()) };
+type Table = (*mut AtomicUsize, usize);
+
+fn table(host: HMODULE) -> Option<Table> {
     let mut image = MODULEINFO::default();
     if host.is_null()
         || unsafe {
@@ -127,13 +104,81 @@ unsafe fn install(module: HMODULE) -> Option<()> {
     {
         return None;
     }
-    let (ptr, count) = supported(host as usize, image.SizeOfImage as usize)?;
+    supported(host as usize, image.SizeOfImage as usize)
+}
+
+// During external mod loading Tequila can temporarily report the root
+// tequila.exe instead of native/tequila.exe. Anchor both to the loaded
+// storage module; never discover or load a DLL from the mods directory.
+fn tequila_host(exe: &std::path::Path, mods: &std::path::Path) -> Option<(HMODULE, PathBuf)> {
+    let engine = unsafe { GetModuleHandleW(w!("tequila_native.dll")) };
+    if engine.is_null()
+        || unsafe { GetProcAddress(engine, c"tequila_start".as_ptr().cast()) }.is_none()
+        || unsafe { GetProcAddress(engine, c"tequila_refresh_geometry_v1".as_ptr().cast()) }
+            .is_none()
+    {
+        return None;
+    }
+    let path = module_path(engine)?;
+    let native = path.parent()?;
+    let root = native.parent()?;
+    let same = |a: &std::path::Path, b: &std::path::Path| {
+        a.as_os_str().eq_ignore_ascii_case(b.as_os_str())
+    };
+    if !native.file_name()?.eq_ignore_ascii_case("native")
+        || !(same(exe.parent()?, root) || same(exe.parent()?, native))
+        || !(same(mods, &root.join("mods")) || same(mods, &native.join("mods")))
+    {
+        return None;
+    }
+    Some((engine, root.to_owned()))
+}
+
+fn has_calls((ptr, count): Table, api: &Bindings, required: &[usize]) -> bool {
+    let slots = unsafe { std::slice::from_raw_parts(ptr, count) };
+    required.iter().all(|&index| {
+        api.iter().any(|&(address, callback)| {
+            callback == api[index].1 && slots.iter().any(|s| s.load(Ordering::Acquire) == address)
+        })
+    })
+}
+
+unsafe fn install(module: HMODULE) -> Option<()> {
+    let exe = module_path(null_mut())?;
+    let home = exe.parent()?;
+    let plugin = module_path(module)?;
+    let mods = plugin.parent()?;
+    if home
+        .file_name()
+        .is_some_and(|p| p.eq_ignore_ascii_case("CometCore"))
+        || !plugin.file_name()?.eq_ignore_ascii_case("VinylStudio.asi")
+    {
+        return None;
+    }
+    let title = table(unsafe { GetModuleHandleW(null()) })?;
+    let (storage, tequila_root) = if exe.file_name()?.eq_ignore_ascii_case("tequila.exe") {
+        let (engine, root) = tequila_host(&exe, mods)?;
+        (Some(table(engine)?), Some(root))
+    } else {
+        // Classic Larp and Vodka use a single host with a built-in or configured mods path.
+        if !mods
+            .as_os_str()
+            .eq_ignore_ascii_case(home.join("mods").as_os_str())
+            && !std::env::var_os("LARP_MODS_DIR").is_some_and(|p| {
+                mods.as_os_str()
+                    .eq_ignore_ascii_case(home.join(p).as_os_str())
+            })
+        {
+            return None;
+        }
+        (None, None)
+    };
     let k = unsafe { GetModuleHandleW(w!("kernel32.dll")) };
     let nt = unsafe { GetModuleHandleW(w!("ntdll.dll")) };
     if k.is_null() || nt.is_null() {
         return None;
     }
-    let api = [
+    let mut api = vec![
         bind(k, c"GetProcAddress", resolve as *const ()),
         bind(k, c"ReadFile", reads::read as *const ()),
         bind(nt, c"NtReadFile", reads::nt_read as *const ()),
@@ -149,16 +194,44 @@ unsafe fn install(module: HMODULE) -> Option<()> {
         bind(k, c"GetFileAttributesExW", reads::attributes as *const ()),
         bind(k, c"SetFilePointerEx", reads::seek as *const ()),
     ];
-    let slots = unsafe { std::slice::from_raw_parts(ptr, count) };
-    // Decline a conflicting or unrecognised setup instead of half-installing.
-    if api.iter().any(|entry| entry.0 == 0)
-        || !api[..5]
-            .iter()
-            .all(|pair| slots.iter().any(|s| s.load(Ordering::Acquire) == pair.0))
-    {
+    if api.iter().any(|entry| entry.0 == 0) {
         return None;
     }
-    library::FOLDER.set(folder).ok()?;
+    if let Some(engine) = storage {
+        // The title imports Windows API sets, which resolve to KernelBase
+        // while the storage service imports the Kernel32 entry points.
+        let b = unsafe { GetModuleHandleW(w!("kernelbase.dll")) };
+        if b.is_null() {
+            return None;
+        }
+        api.extend(
+            [
+                bind(b, c"GetProcAddress", resolve as *const ()),
+                bind(b, c"ReadFile", reads::read as *const ()),
+                bind(b, c"GetFileSizeEx", reads::size_ex as *const ()),
+                bind(b, c"GetFileTime", reads::time as *const ()),
+                bind(b, c"GetFileAttributesExW", reads::attributes as *const ()),
+                bind(b, c"SetFilePointerEx", reads::seek as *const ()),
+            ]
+            .into_iter()
+            .filter(|(p, _)| *p != 0),
+        );
+        // Validate both owners before enabling either. A partial catalogue
+        // (e.g. new shop entries without their texture tail) is not valid.
+        if !has_calls(title, &api, &[0, 1, 5, 7, 8, 9])
+            || !has_calls(engine, &api, &[0, 1, 2, 3, 4])
+        {
+            return None;
+        }
+    } else if !has_calls(title, &api, &[0, 1, 2, 3, 4]) {
+        return None;
+    }
+    library::HOST
+        .set(library::Host {
+            folder: mods.join("VinylStudio"),
+            tequila_root,
+        })
+        .ok()?;
     FILE_APIS.set(api).ok()?;
     // The launcher keeps plugins loaded. Pin once as a safeguard against
     // someone unloading the callbacks while the title still holds a pointer.
@@ -173,6 +246,15 @@ unsafe fn install(module: HMODULE) -> Option<()> {
     {
         return None;
     }
+    let api = FILE_APIS.get()?;
+    for slots in [Some(title), storage].into_iter().flatten() {
+        unsafe { connect(slots, api)? };
+    }
+    library::INSTALLED.store(true, Ordering::Release);
+    Some(())
+}
+unsafe fn connect((ptr, count): Table, api: &Bindings) -> Option<()> {
+    let slots = unsafe { std::slice::from_raw_parts(ptr, count) };
     // Protect and restore each page separately: the IAT can cross pages.
     let width = size_of::<AtomicUsize>();
     let mut pos = 0;
@@ -201,7 +283,6 @@ unsafe fn install(module: HMODULE) -> Option<()> {
         unsafe { VirtualProtect(address as *const c_void, n * width, old, &mut dummy) };
         pos += n;
     }
-    library::INSTALLED.store(true, Ordering::Release);
     Some(())
 }
 pub unsafe fn attach(module: HMODULE) {

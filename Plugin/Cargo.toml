@@ -18,6 +18,12 @@ name = "VinylCheck"
 path = "check.rs"
 required-features = ["qa"]
 
+[[example]]
+name = "storage_probe"
+path = "storage_probe.rs"
+crate-type = ["cdylib"]
+required-features = ["qa"]
+
 [dependencies]
 blake3 = "1"
 windows-sys = { version = "0.61.2", features = [

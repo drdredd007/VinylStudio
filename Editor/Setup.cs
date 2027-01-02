@@ -22,6 +22,7 @@ public sealed record Installation(string Game,[property:System.Text.Json.Seriali
     public string RunnerName {get;init;}="vodka.exe";
     internal string RunnerPath=>HostFolder.Length==0?"":Path.Combine(HostFolder,RunnerName);
     internal bool IsVodka=>RunnerName.Equals("vodka.exe",StringComparison.OrdinalIgnoreCase);
+    internal bool IsTequila=>RunnerName.Equals("tequila.exe",StringComparison.OrdinalIgnoreCase);
     internal bool Companion=>HostFolder.Length>0&&string.Equals(Path.GetFileName(HostFolder),"CometCore",StringComparison.OrdinalIgnoreCase)
         &&File.Exists(Path.Combine(Path.GetDirectoryName(HostFolder)??HostFolder,"vodka.exe"));
     internal string ModRoot=>Path.Combine(Companion?Path.GetDirectoryName(HostFolder)!:HostFolder,"mods");
@@ -64,17 +65,18 @@ public sealed record Installation(string Game,[property:System.Text.Json.Seriali
     static bool RunnerFile(string? name)=>!string.IsNullOrWhiteSpace(name)
         &&name.IndexOfAny(Path.GetInvalidFileNameChars())<0&&name.Length>4
         &&name.EndsWith(".exe",StringComparison.OrdinalIgnoreCase)
-        &&!new[]{"vodka-launcher.exe","larp-launcher.exe","VinylStudio.exe","VinylBridge.exe","VinylHost.exe","game_scarlett_master.exe"}
+        &&!new[]{"vodka-launcher.exe","larp-launcher.exe","tequila-launcher.exe","tequila-native.exe","tequila-modtool.exe",
+            "VinylStudio.exe","VinylBridge.exe","VinylHost.exe","game_scarlett_master.exe"}
             .Contains(name,StringComparer.OrdinalIgnoreCase);
     // Only suggest established runner names. An unknown fork is an explicit file choice.
-    static string[] Cores(string folder)=>new[]{"vodka.exe","larp.exe"}
+    static string[] Cores(string folder)=>new[]{"vodka.exe","larp.exe","tequila.exe"}
         .Select(name=>Path.Combine(folder,name)).Where(File.Exists).ToArray();
     internal static string FindRunner(string folder)
     {
         if(string.IsNullOrEmpty(folder))return "";
         var parent=Path.GetDirectoryName(GameFolder(folder));
         if(parent==null)return "";
-        var matches=new[]{Path.Combine(parent,"Vodka"),Path.Combine(parent,"Larp"),parent}
+        var matches=new[]{Path.Combine(parent,"Vodka"),Path.Combine(parent,"Larp"),Path.Combine(parent,"Tequila"),parent}
             .SelectMany(Cores).ToArray();
         return matches.Length==1?matches[0]:"";
     }
@@ -95,9 +97,14 @@ public sealed record Installation(string Game,[property:System.Text.Json.Seriali
             }
             name=Path.GetFileName(runner);
             if(!RunnerFile(name)||!File.Exists(runner))throw new FileNotFoundException(T(
-                "Выбери EXE ядра Larp, например larp.exe или vodka.exe, либо очисти поле.",
-                "Choose a Larp runner such as larp.exe or vodka.exe, or clear this field."));
+                "Выбери ядро Larp (larp.exe, vodka.exe или tequila.exe) либо очисти поле.",
+                "Choose a Larp runner such as larp.exe, vodka.exe or tequila.exe, or clear this field."));
             home=Path.GetDirectoryName(runner)!;
+            if(name.Equals("tequila.exe",StringComparison.OrdinalIgnoreCase)&&
+               Path.GetFileName(home).Equals("native",StringComparison.OrdinalIgnoreCase)&&
+               File.Exists(Path.Combine(home,"tequila_native.dll")))
+                throw new IOException(T("Выбери tequila.exe из основной папки Tequila на уровень выше.",
+                    "Choose tequila.exe in the main Tequila folder one level up."));
             if(Inside(game,home))throw new IOException(T("Папка модов должна быть за пределами Game.","The mods folder must be outside Game."));
         }
         if(Inside(game,AppContext.BaseDirectory))throw new IOException(T("Перемести Vinyl Studio за пределы папки игры.","Move Vinyl Studio outside the game folder."));
@@ -192,8 +199,8 @@ public sealed partial class Dialogs
             cancel.Content=Pick("Отмена","Cancel");
             if(first&&problem.Length>0){Note(problem,true);return;}
             Note(string.IsNullOrWhiteSpace(host.input.Text)?
-                Pick("Для игры выбери папку Larp или Vodka либо EXE другого ядра с нативными модами Larp. Для работы с проектами и PNG поле можно оставить пустым.","For in-game use, choose a Larp or Vodka folder, or the EXE of a fork with native Larp mods. Leave blank for projects and PNG export."):
-                Pick("Выбери ядро с нативными модами Larp, например vodka.exe или larp.exe. После открытия редактора проверь индикатор Larp справа вверху.","Choose a native Larp mod runner such as vodka.exe or larp.exe. Check the Larp indicator in the top right after opening the editor."),false);
+                Pick("Для игры выбери папку Tequila, Vodka, Larp или EXE другого ядра с нативными модами Larp. Для проектов и PNG поле можно оставить пустым.","Choose the Tequila, Vodka or Larp folder, or the EXE of a fork with native Larp mods. Leave blank for projects and PNG export."):
+                Pick("Выбери tequila.exe из основной папки Tequila, vodka.exe или другое ядро с нативными модами Larp. Проверь индикатор Larp справа вверху.","Select tequila.exe from the main Tequila folder, vodka.exe or another native Larp runner. Check the Larp indicator in the top right."),false);
         }
         var suggested=previous==null?Guess(initial):"";
         game.input.TextChanged+=(_,_)=>{

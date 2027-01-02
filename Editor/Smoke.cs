@@ -102,6 +102,11 @@ internal static class Smoke
         }
         Check(Installation.FindRunner(game)=="","Unexpected launcher");
         Check(Installation.Check(game,"","en").HostFolder=="","Editor-only mode");
+        var tequilaCore=Path.Combine(sandbox,"Tequila","tequila.exe");
+        Directory.CreateDirectory(Path.GetDirectoryName(tequilaCore)!);
+        File.WriteAllBytes(tequilaCore,[0x21]);
+        Check(Installation.FindRunner(game)==tequilaCore,"Tequila folder not detected");
+        File.Delete(tequilaCore);
         File.WriteAllBytes(Path.Combine(host,"vodka.exe"),[0x21]);
         Check(Installation.FindRunner(sandbox)==Path.Combine(host,"vodka.exe"),"Find adjacent launcher");
         foreach(var language in new[]{"en","ru"}){
@@ -215,6 +220,51 @@ internal static class Smoke
         File.WriteAllText(profile,"""{"game":"a","vodka":"b","language":"ru","runnerName":"../other.exe"}""");
         Check(Installation.Load(profile)==null,"Runner escaped the configured folder");
         Console.WriteLine("Larp folder, explicit fork EXE, optional config, mismatches and profile reload passed.");
+        var tequila=Path.Combine(Path.GetDirectoryName(game)!,"Tequila");
+        var child=Path.Combine(tequila,"native");
+        var engine=Path.Combine(child,"tequila_native.dll");
+        var outer=Path.Combine(tequila,"tequila.exe");
+        var tqConfig=Path.Combine(tequila,"launcher-config.json");
+        var tqMods=Path.Combine(tequila,"mods");
+        var innerMods=Path.Combine(child,"mods");
+        Directory.CreateDirectory(child);
+        File.WriteAllBytes(outer,sample);
+        Check(Installation.FindRunner(game)=="","Silently switched runners when both exist");
+        var where=Installation.Check(game,tequila,"en");
+        Check(where.IsTequila&&where.RunnerPath==outer&&where==Installation.Check(game,outer,"en"),"Wrong Tequila runner");
+        where.Save(profile);
+        Check(Installation.Load(profile)==where,"Lost Tequila selection on restart");
+        var adapter=new Integration(where);
+        Reject(()=>adapter.Change(false),"Installed without Tequila Native");
+        File.WriteAllBytes(engine,sample);
+        Reject(()=>adapter.Change(false),"Installed against an EXE instead of a native DLL");
+        var module=Core(); module[151]=0x20;
+        File.WriteAllBytes(engine,module);
+        foreach(var invalid in new[]{Path.Combine(tequila,"tequila-launcher.exe"),
+            Path.Combine(child,"tequila-native.exe"),Path.Combine(child,"tequila.exe")}){
+            File.WriteAllBytes(invalid,sample);
+            Reject(()=>Installation.Check(game,invalid,"ru"),"Accepted Tequila GUI, helper or generated title");
+        }
+        var clean=JsonSerializer.SerializeToUtf8Bytes(new{paths=new{gameDir=game,larpExe=outer},launch=new{engine="native"}});
+        File.WriteAllBytes(tqConfig,clean);
+        Directory.CreateDirectory(innerMods);
+        foreach(var conflict in new[]{Path.Combine(tqMods,"all-off.txt"),Path.Combine(innerMods,"all-off.txt"),
+            Path.Combine(innerMods,"VinylStudio.asi"),Path.Combine(tqMods,"disabled","VinylStudio.asi"),
+            Path.Combine(innerMods,".disabled","VinylStudio.asi"),
+            Path.Combine(tqMods,"rpf","data.rpf"),Path.Combine(innerMods,"rpf",Installation.Required[^1])}){
+            Directory.CreateDirectory(Path.GetDirectoryName(conflict)!);
+            File.WriteAllText(conflict,"keep");
+            Reject(()=>adapter.Change(false),"Ignored disabled or duplicate Tequila mod");
+            Check(File.ReadAllText(conflict)=="keep","Changed another mod");
+            File.Delete(conflict);
+        }
+        adapter.Change(false);
+        var pluginPath=Path.Combine(tqMods,"VinylStudio.asi");
+        Check(adapter.Check().Ready&&File.Exists(pluginPath)&&!Directory.Exists(mods),"Wrong mod directory");
+        adapter.Change(true);
+        Check(!File.Exists(pluginPath)&&File.ReadAllBytes(tqConfig).SequenceEqual(clean)
+            &&File.ReadAllBytes(engine).SequenceEqual(module)&&File.ReadAllBytes(outer).SequenceEqual(sample),"Tequila files changed");
+        Console.WriteLine("Tequila selection, split host, mod conflicts, installation and removal passed.");
         var stock=Config(core);
         File.WriteAllBytes(configPath,stock);
         File.WriteAllBytes(core,Core());

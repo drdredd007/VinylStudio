@@ -31,7 +31,7 @@ try {
     if ($LASTEXITCODE) { throw 'Plugin build failed' }
     $plugin = "$env:CARGO_TARGET_DIR\release\VinylStudio.asi"
     Copy-Item -LiteralPath "$env:CARGO_TARGET_DIR\release\vinyl_studio.dll" -Destination $plugin -Force
-    cargo build @flags --manifest-path Plugin/Cargo.toml --features qa --bin VinylCheck
+    cargo build @flags --manifest-path Plugin/Cargo.toml --features qa --bin VinylCheck --example storage_probe
     if ($LASTEXITCODE) { throw 'Plugin QA host build failed' }
     & "$PSScriptRoot\test-native.ps1"
 

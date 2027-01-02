@@ -10,15 +10,15 @@ Vinyl Studio is an open-source 3D livery editor for Windows x64. Design on a veh
 
 ## Quick start
 
-**Upgrading from v1.3.x?** Save your project, then use **Settings → Check for updates → Update and restart**. If the top-right **Larp** panel offers **Update**, close the game and launcher, then use that button before your next mod export. Updating the editor alone leaves the old ASI in place.
+**Upgrading from v1.3.x or v1.4.0?** Save your project, then use **Settings → Check for updates → Update and restart**. If the top-right **Larp** panel offers **Update**, close the game and launcher, then use that button before your next mod export. Updating the editor alone leaves the old ASI in place.
 
-1. Download [Vinyl Studio v1.4.0 for Windows x64](https://github.com/drdredd007/VinylStudio/releases/download/v1.4.0/VinylStudio-v1.4.0-windows-x64.zip). If you are upgrading from v1.2.1, [back up your work](#what-to-keep) before continuing.
+1. Download the **Windows x64 ZIP** from [GitHub Releases](https://github.com/drdredd007/VinylStudio/releases). If you are upgrading from v1.2.1, [back up your work](#what-to-keep) before continuing.
 2. Extract the entire archive to a writable folder outside the game. Run **VinylStudio.exe** and select your **Game** folder. For in-game use, select your Larp runner as well.
 3. Close the game and launcher. Open the **Larp** panel at the top right and choose **Install**. If the panel offers **Switch to ASI**, [back up your library](#backup-and-migration) first.
 4. Choose a car. Press **Ctrl+N**, give the project a name, add a stripe or text and press **Ctrl+S**. Try the [Comet Retro walkthrough](#make-a-comet-retro-livery) below.
 5. Choose **Add to game → Build mod**. After **Mod ready**, launch the game through your selected runner. Take that car to **Vice Auto Customs → Appearance → Customizable Liveries → Vinyl Studio**. Press **↑ / ↓** within the series to choose your design.
 
-The [v1.4.0 release notes](https://github.com/drdredd007/VinylStudio/releases/tag/v1.4.0) cover layer lighting. See [Add glow to a design](#add-glow-to-a-design) to try it. The Windows ZIP includes the .NET Desktop Runtime and image codecs. Compare its SHA-256 with the [published checksum](https://github.com/drdredd007/VinylStudio/releases/download/v1.4.0/VinylStudio-v1.4.0-windows-x64.zip.sha256) before extracting it. [Previous versions](https://github.com/drdredd007/VinylStudio/releases) remain available for rollback with a matching library backup.
+Choose **v1.4.1 or later** for [Tequila Native](#tequila-native). The standalone ZIP includes the .NET Desktop Runtime and image codecs. Compare its SHA-256 with the matching `.zip.sha256` asset before extracting. Keep a backup of your library with the previous release for rollback.
 
 ## Set up the editor
 
@@ -31,13 +31,13 @@ In **Connect your game**, choose English or Russian. Use **Browse…** to select
 | Field | What to select |
 | --- | --- |
 | **Game folder** | The directory containing `levels.rpf`, `packs.rpf`, `data.rpf` and `game_scarlett_master.exe`. Its parent also works if the child folder is named `Game`. The editor checks for `data/ttdb/vehicles/ttdb_vehicles_loose_1_1.ttpf` as well. |
-| **Larp runner · Folder or EXE · Optional** | Select the directory containing `larp.exe` or `vodka.exe` outside `Game`. For any other filename, or if both are present, choose the actual runner with **EXE…**. The runner is the program that loads `mods`, separate from a launcher UI such as `vodka-launcher.exe`. Clear the field for editor-only use. |
+| **Larp runner · Folder or EXE · Optional** | Choose the folder containing `tequila.exe`, `vodka.exe` or `larp.exe` outside `Game`. When several runners are installed, use **EXE…** to select the one you plan to use. Leave this field empty for editor-only use. |
 
 Click **Open editor**. Use the gear icon to reopen **Settings** and click **Apply** after changing the folders or language. Vehicle meshes, UVs and names come from your local installation. The editor never starts the game.
 
 ### Connect Larp
 
-Vinyl Studio v1.4.0 uses the native Larp mod loader. Vodka is one example. The editor accepts a Windows x64 runner without a specific version, build stamp or filename. The plugin needs the standard Larp game launch and file-reading behaviour, and a supported game data layout. A fork that only supports scripts or redirects ASIs to a different host may behave differently.
+Vinyl Studio uses the native Larp mod loader. The editor checks the Windows x64 files and folder layout. There is no launcher version check. Actual compatibility depends on how the runner loads native plugins and reads game files.
 
 1. Enable native mods in your runner and select the same game directory in both programs. `launcher-config.json` is optional. When present, the editor checks the configured game and runner paths, disabled mods and conflicting copies of the plugin.
 2. Close both the game and the launcher. In the top-right **Larp** panel, check the selected EXE and the destination `mods/VinylStudio.asi` beside it. Click **Install** for a fresh setup or **Update** to replace a managed copy. For **Switch to ASI**, follow [Backup and migration](#backup-and-migration).
@@ -45,6 +45,14 @@ Vinyl Studio v1.4.0 uses the native Larp mod loader. Vodka is one example. The e
 4. If a separate ASI host such as ViceHook takes over files in its own folder, keep `VinylStudio.asi` and its `VinylStudio` library together in the runner’s native `mods` folder. Use a separate directory for the other host and its plugins if your launcher supports one.
 
 The plugin adds catalogue records, labels and textures in memory during the session. A fresh install leaves game archives, runner executables and launcher settings intact. No second launcher, VISE or filesystem driver is required.
+
+### Tequila Native
+
+1. Close Tequila and the game. In **Settings**, choose the original **Game** folder and the main **Tequila** folder or its top-level `tequila.exe`. The launcher UI and the generated program under `native` are separate from this runner.
+2. Select **Apply → Larp → Install** or **Update**. The editor checks for `native/tequila_native.dll` and installs `mods/VinylStudio.asi` in Tequila. The library lives under `mods/VinylStudio` in the same installation. Your Vodka library stays separate. Open your saved `.vinyl` projects and use **Add to game** to publish to the selected runner.
+3. Start [Tequila 2.0.0](https://github.com/recompdev/tequila/releases/tag/v2.0.0) using **tequila-launcher.exe** with native mods enabled. The ASI supplies changed ranges on read to both the title and the storage service. It never writes to the original archives or creates a full replacement texture pack. Leave the same files free of conflicting replacements in `mods/rpf`.
+4. Check the latest `mods/VinylStudio/native-session.log` for **Tequila Native (title + storage)** and **Ready** with the generation from `native.txt`. A `.ttpf` span shows a texture pack read. Check the [style in the workshop](#find-your-design-in-the-workshop), including any glow at night. A log alone cannot verify the rendered result.
+5. If the log is missing or stale, check `LARP_NO_MODS`, `mods/all-off.txt`, `native/mods/all-off.txt` and Tequila’s disabled mods. Keep a single active ASI in the root `mods` folder. To disconnect, close Tequila and the game and use the Larp panel in Vinyl Studio. Keep the projects and library if you want to reconnect later.
 
 ## Make a Comet Retro livery
 
@@ -185,7 +193,7 @@ Back up the **entire** `mods/VinylStudio` folder, the matching `mods/VinylStudio
 
 ### Move from an older integration
 
-1. Extract the v1.4.0 ZIP into a fresh folder. In **Settings**, choose the main Vodka folder. A legacy `CometCore` subfolder cannot host the new integration.
+1. Extract the latest stable ZIP into a fresh folder. For a legacy Vodka setup, choose the main Vodka folder in **Settings**. A legacy `CometCore` subfolder cannot host the new integration.
 2. If offered, choose **Switch to ASI** in the Larp panel. For a recognised VinylHost setup the editor backs up the launcher configuration and restores its executable path to `vodka.exe`. It disables the old set and keeps the source projects. The migration backups in `mods/VinylStudio` can include `launcher-config.before-native.json` and `legacy-active.txt`.
 3. Open **My mods → Migrate designs** when offered. Earlier replacement designs become separate cards. Review their titles after migration. Purchases tied to the old product IDs do not transfer.
 4. Restart the game through Vodka. Check each style in the workshop before discarding your backup.

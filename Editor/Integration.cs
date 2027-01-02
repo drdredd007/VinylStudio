@@ -73,10 +73,23 @@ internal sealed partial class Integration
     string InspectCore(){
         using var f=File.OpenRead(core);
         InspectHeader(f,false);
+        if(location.IsTequila){
+            var engine=Path.Combine(Home,"native","tequila_native.dll");
+            Ordinary(engine);
+            if(!File.Exists(engine))throw new IOException(T(
+                @"В папке Tequila отсутствует native\tequila_native.dll. Проверь установку Tequila Native.",
+                @"Missing native\tequila_native.dll. Check your Tequila Native installation."));
+            using var storage=File.OpenRead(engine);
+            try{InspectHeader(storage,true);}
+            catch(InvalidDataException){throw new InvalidDataException(T(
+                "Неверный формат tequila_native.dll. Нужна сборка Tequila Native для Windows x64.",
+                "Invalid tequila_native.dll. Use a Windows x64 Tequila Native build."));}
+        }
         // The launcher version is a display hint only. The ASI checks the
         // actual runtime's file APIs, including on unstamped local builds.
         try{
-            var launcher=location.IsVodka?Path.Combine(Home,"vodka-launcher.exe"):core;
+            var launcher=location.IsVodka?Path.Combine(Home,"vodka-launcher.exe"):
+                location.IsTequila?Path.Combine(Home,"tequila-launcher.exe"):core;
             if(!File.Exists(launcher))return "";
             Ordinary(launcher);
             var label=FileVersionInfo.GetVersionInfo(launcher).ProductVersion??"";
@@ -96,13 +109,17 @@ internal sealed partial class Integration
     static string ActiveError=>T("Сначала закрой игру и лаунчер.","Close the game and its launcher first.");
     void RequireIdle(){
         var runner=Path.GetFileNameWithoutExtension(location.RunnerName);
-        foreach(var name in new[]{runner,runner+"-launcher","vodka-launcher","vodka","larp","VinylHost"}.Distinct(StringComparer.OrdinalIgnoreCase)){
+        var names=new[]{runner,runner+"-launcher","vodka-launcher","vodka","larp","VinylHost"};
+        if(location.IsTequila)names=[..names,"tequila-native"];
+        foreach(var name in names.Distinct(StringComparer.OrdinalIgnoreCase)){
             foreach(var p in Process.GetProcessesByName(name))using(p){
                 string? path;
                 try{path=p.MainModule?.FileName;}
                 catch(InvalidOperationException){continue;}
                 catch(System.ComponentModel.Win32Exception){throw new IOException(ActiveError);}
-                if(path!=null&&Same(Path.GetDirectoryName(path)??"",Home))throw new IOException(ActiveError);
+                if(path!=null&&(Same(Path.GetDirectoryName(path)??"",Home)||
+                    (location.IsTequila&&Same(Path.GetDirectoryName(path)??"",Path.Combine(Home,"native")))))
+                    throw new IOException(ActiveError);
             }
         }
     }
@@ -125,6 +142,33 @@ internal sealed partial class Integration
         var shadow=Path.GetFullPath(Path.Combine(external,PluginName),Home);
         if(!Same(shadow,payload)&&File.Exists(shadow))
             throw new IOException(T("В приоритетной папке модов уже есть VinylStudio.asi. Проверь файл ","A higher-priority mod folder contains another VinylStudio.asi. Check ")+shadow);
+    }
+    LinkStatus? TequilaConflict(string build,bool managed){
+        var inner=Path.Combine(Home,"native","mods");
+        var dirs=new List<string>{location.ModRoot,inner};
+        var external=Environment.GetEnvironmentVariable("LARP_MODS_DIR");
+        if(!string.IsNullOrWhiteSpace(external))dirs.Add(Path.GetFullPath(external,Path.Combine(Home,"native")));
+        foreach(var dir in dirs.Distinct(StringComparer.OrdinalIgnoreCase)){
+            var off=Path.Combine(dir,"all-off.txt");
+            if(Path.Exists(off))return new(LinkMode.Disabled,build,
+                T("В Tequila отключены все моды. Проверь файл ","All Tequila mods are disabled. Check ")+off,managed);
+            foreach(var name in new[]{"disabled",".disabled"}){
+                var parked=Path.Combine(dir,name,PluginName);
+                if(File.Exists(parked))return new(LinkMode.Disabled,build,
+                    T("Включи Vinyl Studio в списке модов Tequila. Найден файл ","Enable Vinyl Studio in Tequila's mod list. Found ")+parked,managed);
+            }
+            var other=Path.Combine(dir,PluginName);
+            if(!Same(other,payload)&&File.Exists(other))return new(LinkMode.Invalid,build,
+                T("У Tequila уже есть другая копия VinylStudio.asi. Проверь файл ","Tequila has another copy of VinylStudio.asi. Check ")+other,managed);
+            if((Same(dir,inner)||Same(dir,location.ModRoot))&&Environment.GetEnvironmentVariable("LARP_MODS_RPF")?.Trim()!="0"){
+                foreach(var target in new[]{"packs.rpf","data.rpf",@"pack\story000\story000.rpf",@"data\ttdb\vehicles\ttdb_vehicles_loose_1_1.ttpf"}){
+                    var replacement=Path.Combine(dir,"rpf",target);
+                    if(File.Exists(replacement))return new(LinkMode.Invalid,build,
+                        T("Другой мод Tequila заменяет архив для винилов. Проверь файл ","Another Tequila mod replaces a livery archive. Check ")+replacement,managed);
+                }
+            }
+        }
+        return null;
     }
     public LinkStatus Check(){
         if(Home.Length==0)return new(LinkMode.None,"",T("Выбери ядро Larp в настройках.","Choose your Larp runner in Settings."));
@@ -160,7 +204,9 @@ internal sealed partial class Integration
             return new(LinkMode.Invalid,build,T("В лаунчере и редакторе выбраны разные папки Game.","The editor and launcher use different game folders."),managed);
         if(doc?["launch"]?["disableNativeMods"]?.GetValue<bool>()==true||Environment.GetEnvironmentVariable("LARP_NO_MODS")?.Trim()=="1"||Path.Exists(InFolder("disabled")))
             return new(LinkMode.Disabled,build,T("Проверь нативные моды в лаунчере, LARP_NO_MODS и файл VinylStudio\\disabled.","Check native mods in your launcher, LARP_NO_MODS and VinylStudio\\disabled."),managed);
-        CheckPriority(paths);
+        if(location.IsTequila){
+            if(TequilaConflict(build,managed) is {} conflict)return conflict;
+        }else CheckPriority(paths);
         bool migration=PrepareMigration(raw,paths?["larpExe"]?.GetValue<string>(),changes);
         var digest=Known.Value;
         if(old!=null&&record!.Plugin==digest&&!migration)

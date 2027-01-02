@@ -21,7 +21,11 @@ use windows_sys::Win32::{
     },
 };
 
-pub static FOLDER: OnceLock<PathBuf> = OnceLock::new();
+pub struct Host {
+    pub folder: PathBuf,
+    pub tequila_root: Option<PathBuf>,
+}
+pub static HOST: OnceLock<Host> = OnceLock::new();
 pub static INSTALLED: AtomicBool = AtomicBool::new(false);
 static SET: OnceLock<Option<Vec<Asset>>> = OnceLock::new();
 static LOG: OnceLock<File> = OnceLock::new();
@@ -129,10 +133,20 @@ fn database(folder: &Path, game: &Path) -> io::Result<Vec<Asset>> {
     report(format_args!("Ready {id}"));
     Ok(assets)
 }
-fn load() -> Option<Vec<Asset>> {
-    let folder = FOLDER.get()?;
+fn game_root(tequila: bool) -> Option<PathBuf> {
+    if env::var_os("LARP_NO_MODS").is_some_and(|s| s == "1") {
+        return None;
+    }
+    // Tequila's Native child receives title arguments only. The parent
+    // passes the title directory explicitly, never infer it from the cwd.
+    if tequila {
+        let game = PathBuf::from(env::var_os("LARP_GAME_DIR")?);
+        let title = game.join("game_scarlett_master.exe");
+        regular(&title).ok()?;
+        return title.is_file().then_some(game);
+    }
     let mut args = env::args_os().skip(1);
-    if args.next()? != "run" || env::var_os("LARP_NO_MODS").is_some_and(|s| s == "1") {
+    if args.next()? != "run" {
         return None;
     }
     let exe = PathBuf::from(args.next()?);
@@ -143,7 +157,12 @@ fn load() -> Option<Vec<Asset>> {
     {
         return None;
     }
-    let game = exe.parent()?;
+    Some(exe.parent()?.to_owned())
+}
+fn load() -> Option<Vec<Asset>> {
+    let host = HOST.get()?;
+    let folder = &host.folder;
+    let game = game_root(host.tequila_root.is_some())?;
     regular(folder).ok()?;
     let log = folder.join("native-session.log");
     // A previous log can be a hard link. Replace the directory entry only.
@@ -157,7 +176,12 @@ fn load() -> Option<Vec<Asset>> {
         let _ = LOG.set(f);
     }
     report(format_args!(
-        "VinylStudio.asi | native | pid {}",
+        "VinylStudio.asi | native | {}pid {}",
+        if host.tequila_root.is_some() {
+            "Tequila Native (title + storage) | "
+        } else {
+            ""
+        },
         std::process::id()
     ));
     if env::var_os("LARP_GAME_DIR")
@@ -166,7 +190,24 @@ fn load() -> Option<Vec<Asset>> {
         report(format_args!("Skipped: different game root"));
         return None;
     }
-    match database(folder, game) {
+    // A replacement file has a different identity. Keep the entire generation
+    // off if the runner would serve someone else's archive for any one target.
+    if let Some(root) = &host.tequila_root
+        && !env::var("LARP_MODS_RPF").is_ok_and(|v| v.trim() == "0")
+    {
+        for dir in ["mods/rpf", "native/mods/rpf"] {
+            for kind in [0, 2, 3, 4] {
+                if root.join(dir).join(TARGETS[kind]).is_file() {
+                    report(format_args!(
+                        "Skipped entire generation: conflicting {dir}/{}",
+                        TARGETS[kind]
+                    ));
+                    return None;
+                }
+            }
+        }
+    }
+    match database(folder, &game) {
         Ok(v) if !v.is_empty() => Some(v),
         Ok(_) => {
             report(format_args!("Disabled or empty library"));
